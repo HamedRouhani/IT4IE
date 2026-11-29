@@ -26,6 +26,7 @@
         'layouts' => ['title' => 'گزینه‌های چیدمان', 'description' => 'تولید بلوکی و رتبه‌بندی'],
     ];
     $layoutBoundaryVerified = !empty($layoutOptions['boundary_configured']);
+    $registeredObstacleCount = count($layoutOptions['site_obstacles'] ?? []);
     $verifiedFeasibleLayoutCount = count(array_filter(
         $layoutOptions['options'],
         static fn(array $option): bool => !empty($option['boundary_fit']) && !empty($option['feasible'])
@@ -465,12 +466,22 @@
                     $colors = ['#dbeafe', '#dcfce7', '#fef3c7', '#f3e8ff', '#ffe4e6', '#cffafe', '#e2e8f0', '#ffedd5', '#ede9fe', '#ecfccb', '#fae8ff', '#d1fae5'];
                     $blockNumber = 0;
                     $optionIsFeasible = $layoutBoundaryVerified && !empty($option['boundary_fit']) && !empty($option['feasible']);
+                    $optionXViolations = (int) ($option['x_violations'] ?? 0);
                     $paretoBadge = empty($option['boundary_fit']) ? 'مرز سایت بررسی نشده' : ($option['x_violations'] > 0 ? 'ناسازگار با X' : ($option['pareto_rank'] === 1 ? 'جبههٔ ۱ · غیرمغلوب' : 'جبههٔ ' . (int) $option['pareto_rank']));
                     $viewWidth = $layoutOptions['site_boundary']['usable_length_m'] ?? $option['width'];
                     $viewHeight = $layoutOptions['site_boundary']['usable_width_m'] ?? $option['height'];
                     ?>
                     <article class="fl-layout-option <?= $optionIsFeasible ? '' : 'is-infeasible' ?>">
                         <header><div><span class="fl-eyebrow">گزینهٔ <?= $optionIndex + 1 ?></span><h3><?= fl_e($option['label']) ?></h3></div><span class="fl-layout-rank"><?= fl_e($paretoBadge) ?></span></header>
+                        <div class="fl-layout-evaluation">
+                            <section class="fl-layout-evaluation-group is-hard"><h4>کنترل قیود قطعی</h4><ul>
+                                <li class="<?= $layoutBoundaryVerified && !empty($option['boundary_fit']) ? 'is-pass' : 'is-unknown' ?>"><strong>مرز مستطیلی سایت:</strong> <?= $layoutBoundaryVerified && !empty($option['boundary_fit']) ? 'بلوک‌ها در مرز ثبت‌شده جا می‌شوند' : 'ثبت یا تأیید نشده؛ امکان‌پذیری مکانی تأیید نیست' ?></li>
+                                <li class="is-pass"><strong>هم‌پوشانی بلوک‌ها:</strong> در این چیدمان هم‌پوشانی ندارند</li>
+                                <li class="<?= $registeredObstacleCount > 0 ? 'is-pass' : 'is-unknown' ?>"><strong>موانع ثبت‌شده:</strong> <?= $registeredObstacleCount > 0 ? 'تداخل با ' . $registeredObstacleCount . ' مانع ثبت‌شده ندارد' : 'مانعی ثبت نشده؛ نبود مانع فرض نمی‌شود' ?></li>
+                                <li class="<?= $optionXViolations === 0 ? 'is-pass' : 'is-fail' ?>"><strong>رابطهٔ X:</strong> <?= $optionXViolations === 0 ? 'تعارض مجاورت ثبت‌شده ندارد' : $optionXViolations . ' تعارض مجاورت' ?></li>
+                                <li class="is-unknown"><strong>راهرو، دسترسی، خروج اضطراری و ایمنی:</strong> در این نسخه مدل نشده‌اند</li>
+                            </ul></section>
+                        </div>
                         <svg class="fl-layout-svg" viewBox="0 0 <?= fl_e(number_format((float) $viewWidth, 4, '.', '')) ?> <?= fl_e(number_format((float) $viewHeight, 4, '.', '')) ?>" role="img" aria-label="نمای بلوکی گزینهٔ <?= $optionIndex + 1 ?>؛ مرز مستطیلی سایت و بلوک‌های فعالیت">
                             <?php if (!empty($layoutOptions['site_boundary'])): ?><rect x="0" y="0" width="<?= fl_e(number_format((float) $viewWidth, 4, '.', '')) ?>" height="<?= fl_e(number_format((float) $viewHeight, 4, '.', '')) ?>" fill="none" stroke="#1d4ed8" stroke-width="0.35" stroke-dasharray="1 0.6" vector-effect="non-scaling-stroke" /><?php endif; ?>
                             <?php foreach (($layoutOptions['site_obstacles'] ?? []) as $obstacle): ?><rect x="<?= fl_e(number_format((float) $obstacle['x_m'], 4, '.', '')) ?>" y="<?= fl_e(number_format((float) $obstacle['y_m'], 4, '.', '')) ?>" width="<?= fl_e(number_format((float) $obstacle['length_m'], 4, '.', '')) ?>" height="<?= fl_e(number_format((float) $obstacle['width_m'], 4, '.', '')) ?>" fill="#64748b" fill-opacity=".72" stroke="#334155" stroke-width=".2" stroke-dasharray=".4 .2" vector-effect="non-scaling-stroke"><title><?= fl_e($obstacle['name']) ?> · ناحیهٔ ممنوع</title></rect><?php endforeach; ?>
@@ -484,7 +495,8 @@
                                 <li><span><?= $legendNumber ?></span><strong><?= fl_e($areaName) ?></strong><small><?= fl_e(number_format((float) $rectangle['area_m2'], 2)) ?> مترمربع · مبنا: <?= fl_e($rectangle['basis']) ?></small></li>
                             <?php endforeach; ?>
                         </ol>
-                        <dl class="fl-layout-metrics">
+                        <div class="fl-layout-preference-label"><h4>معیارهای ترجیحی</h4><p>این سنجه‌ها برای مقایسهٔ گزینه‌های مجاز هستند و جای کنترل قیود قطعی را نمی‌گیرند.</p></div>
+                        <dl class="fl-layout-metrics" aria-label="معیارهای ترجیحی گزینه">
                             <div><dt>فاصلهٔ بار هفتگی</dt><dd><?= fl_e(number_format((float) $option['flow_distance'], 2)) ?> بار‌ـ‌متر/هفته</dd></div>
                             <div><dt>مساحت قاب مستطیلی گزینه</dt><dd><?= fl_e(number_format((float) $option['envelope_area'], 2)) ?> مترمربع</dd></div>
                             <div><dt>همجواری A / E / I</dt><dd><?= (int) $option['adjacent']['A'] ?> / <?= (int) $option['adjacent']['E'] ?> / <?= (int) $option['adjacent']['I'] ?></dd></div>
@@ -503,7 +515,7 @@
                 <?php endforeach; ?>
             </div>
             <aside class="fl-note fl-layout-method"><i class="fa-solid fa-graduation-cap"></i><div><strong>روش ساخت و رتبه‌بندی</strong><p>ترتیب‌های جریان‌محور، رابطه‌محور و مساحت‌محور با جانمایی سازنده تولید می‌شوند. فاصلهٔ بار برابر مجموع جریان هفتگی هر زوج ضرب‌در فاصلهٔ منهتن مراکز بلوک‌هاست. <?= $layoutBoundaryVerified ? 'گزینهٔ قابل‌قبول باید هم در مستطیل قابل‌استفاده جا شود و هم تعارض X نداشته باشد؛ رتبه‌ها فقط بین گزینه‌های قابل‌قبول محاسبه می‌شوند.' : 'تا وقتی مرز سایت ثبت نشده، امکان‌پذیری مکانی گزینه‌ها و رتبهٔ نهایی آن‌ها تأیید نشده است.' ?> رتبه‌های برابر، سازش‌های غیرمغلوب را نشان می‌دهند.</p></div></aside>
-            <?php if ($layoutOptions['warnings']): ?><ul class="fl-layout-warnings"><?php foreach ($layoutOptions['warnings'] as $warning): ?><li><?= fl_e($warning) ?></li><?php endforeach; ?></ul><?php endif; ?>
+            <?php if ($layoutOptions['warnings']): ?><div class="fl-layout-warnings"><h3>فرض‌ها و داده‌های ناقص برای تفسیر نتیجه</h3><ul><?php foreach ($layoutOptions['warnings'] as $warning): ?><li><?= fl_e($warning) ?></li><?php endforeach; ?></ul></div><?php endif; ?>
         <?php else: ?>
             <div class="fl-empty"><i class="fa-solid fa-draw-polygon"></i><strong>هنوز فعالیتی برای چیدمان وجود ندارد</strong><span>ابتدا مسیر عملیات یا خدمات پشتیبان را تعریف کنید تا فعالیت‌ها در این گام شناسایی شوند.</span><a class="fl-button fl-button-primary" href="<?= fl_e(fl_url('project', 'show', ['id' => (int) $project['id'], 'step' => 'routes'])) ?>">رفتن به مسیر عملیات</a></div>
         <?php endif; ?>
