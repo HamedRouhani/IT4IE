@@ -69,6 +69,21 @@ CREATE TABLE IF NOT EXISTS SLP_site_obstacles (
     CONSTRAINT chk_SLP_site_obstacles_width CHECK (width_m > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Auditable snapshots of generated block-layout alternatives.
+CREATE TABLE IF NOT EXISTS SLP_layout_options (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    project_id BIGINT UNSIGNED NOT NULL,
+    name VARCHAR(180) NOT NULL,
+    option_label VARCHAR(120) NOT NULL,
+    snapshot_json LONGTEXT NOT NULL,
+    notes VARCHAR(2000) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_SLP_layout_options_project (project_id, created_at, id),
+    CONSTRAINT fk_SLP_layout_options_project FOREIGN KEY (project_id)
+        REFERENCES SLP_projects (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Qualitative activity relationship chart (REL): code plus an auditable reason.
 CREATE TABLE IF NOT EXISTS SLP_activity_relationships (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -192,7 +207,7 @@ VALUES
      '0.5.0', '/software/factory-layout-analyzer/',
      '["ساخت، ویرایش، مشاهده و حذف امن پروژه‌های شخصی","ثبت محصول و خانوادهٔ محصول و مقدار تولید دوره‌ای P-Q با واحد مستقل","ثبت و مرتب‌سازی امن توالی فعالیت‌های هر محصول برای ورودی R","ثبت خدمات پشتیبان S با سطح الزام، برآورد فضا و مبنای مستند","ثبت جریان جهت‌دار مواد و ماتریس From-To با دوره و منبع داده","ثبت کدهای A/E/I/O/U/X برای روابط فعالیت‌ها با الزام ثبت دلیل","ثبت نیاز فضای خالص فعالیت‌های تولیدی به تفکیک بخش و مبنای قابل‌ردیابی","ثبت دورهٔ مبنای تولید و تقویم شیفت‌ها به‌عنوان ورودی‌های T","مرکز آموزش SLP از داده‌های P-Q-R-S-T تا ارزیابی چیدمان بلوکی","درس جریان مواد و شاخص بار-فاصله با کنترل واحدها","آموزش کدهای رابطهٔ فعالیت‌ها به‌همراه ثبت دلیل","مثال عددی، خطاهای رایج و خودآزمایی در هر درس"]',
      '["PHP 8.2", "MySQL 8", "Bootstrap 5", "Vanilla JavaScript"]',
-     '{"prefix":"SLP_","tables":["projects","products","route_steps","support_services","activity_relationships","material_flows","production_area_spaces","site_boundaries","site_obstacles"]}',
+     '{"prefix":"SLP_","tables":["projects","products","route_steps","support_services","activity_relationships","material_flows","production_area_spaces","site_boundaries","site_obstacles","layout_options"]}',
      'app/software/factory-layout-analyzer', 'factory-layout-analyzer', 'fas fa-industry', 0,
      'development', 0, 1, 'app/software/factory-layout-analyzer/index.php',
      '{"module_path":"app/software/factory-layout-analyzer","db_prefix":"SLP_","sidebar_enabled":true,"theme":"factory-layout-analyzer","color":"#1D4ED8","accent":"#F4B942"}')

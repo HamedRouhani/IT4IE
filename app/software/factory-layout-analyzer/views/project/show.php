@@ -4,6 +4,8 @@
     $siteBoundary = is_array($siteBoundary ?? null) ? $siteBoundary : null;
     $siteObstacles = is_array($siteObstacles ?? null) ? $siteObstacles : [];
     $oldSiteObstacle = is_array($oldSiteObstacle ?? null) ? $oldSiteObstacle : [];
+    $savedLayoutOptions = is_array($savedLayoutOptions ?? null) ? $savedLayoutOptions : [];
+    $currentLayoutFingerprint = is_string($currentLayoutFingerprint ?? null) ? $currentLayoutFingerprint : '';
     $oldSiteBoundary = is_array($oldSiteBoundary ?? null) ? $oldSiteBoundary : [];
     $siteBoundaryStepAvailable = in_array('site', is_array($workflowSteps ?? null) ? $workflowSteps : [], true);
     ?>
@@ -488,6 +490,14 @@
                             <div><dt>تعارض همجواری X</dt><dd><?= (int) $option['x_violations'] ?></dd></div>
                             <div><dt>ابعاد قاب هندسی</dt><dd><?= fl_e(number_format((float) $option['width'], 2)) ?> × <?= fl_e(number_format((float) $option['height'], 2)) ?> متر</dd></div>
                         </dl>
+                        <?php if ($optionIsFeasible): ?><form class="fl-form fl-layout-save-form" method="post" action="<?= fl_e(fl_url('project', 'saveLayoutOption', ['id' => (int) $project['id']])) ?>">
+                            <?= $csrfField ?><input type="hidden" name="option_index" value="<?= (int) $optionIndex ?>">
+                            <div class="fl-form-grid fl-layout-save-fields">
+                                <label class="fl-span-2">نام نسخهٔ مبنا *<input name="name" maxlength="180" required value="<?= fl_e($project['title'] . ' · ' . $option['label']) ?>"></label>
+                                <label class="fl-span-2">یادداشت تصمیم<textarea name="notes" rows="3" maxlength="2000" placeholder="چرا این گزینه برای بازبینی نگه داشته می‌شود؟"></textarea></label>
+                            </div>
+                            <div class="fl-form-actions"><button class="fl-button fl-button-ghost" type="submit"><i class="fa-solid fa-bookmark"></i> ذخیرهٔ نسخهٔ این گزینه</button></div>
+                        </form><?php endif; ?>
                     </article>
                 <?php endforeach; ?>
             </div>
@@ -496,6 +506,16 @@
         <?php else: ?>
             <div class="fl-empty"><i class="fa-solid fa-draw-polygon"></i><strong>هنوز فعالیتی برای چیدمان وجود ندارد</strong><span>ابتدا مسیر عملیات یا خدمات پشتیبان را تعریف کنید تا فعالیت‌ها در این گام شناسایی شوند.</span><a class="fl-button fl-button-primary" href="<?= fl_e(fl_url('project', 'show', ['id' => (int) $project['id'], 'step' => 'routes'])) ?>">رفتن به مسیر عملیات</a></div>
         <?php endif; ?>
+        <section class="fl-card fl-saved-layouts" aria-labelledby="fl-saved-layouts-title">
+            <div class="fl-card-head"><div><span class="fl-eyebrow">نسخه‌های ثبت‌شده</span><h2 id="fl-saved-layouts-title">سابقهٔ گزینه‌های قابل‌مقایسه</h2></div><span class="fl-readiness-count"><?= count($savedLayoutOptions) ?> نسخه</span></div>
+            <p class="fl-section-intro">هر نسخه، هندسه، معیارهای محاسبه‌شده، مرز و موانع زمان ذخیره را نگه می‌دارد. تغییر داده‌های ورودی، نسخهٔ قبلی را بازنویسی نمی‌کند.</p>
+            <?php if ($savedLayoutOptions): ?><div class="fl-table-wrap"><table class="fl-table"><thead><tr><th>نام نسخه</th><th>روش / وضعیت مبنا</th><th>فاصلهٔ بار</th><th>همجواری A/E/I</th><th>تاریخ ذخیره</th><th>عملیات</th></tr></thead><tbody>
+                <?php foreach ($savedLayoutOptions as $savedOption): $snapshot = is_array($savedOption['snapshot'] ?? null) ? $savedOption['snapshot'] : []; $savedMetrics = is_array($snapshot['option'] ?? null) ? $snapshot['option'] : []; $snapshotCurrent = isset($snapshot['input_fingerprint']) && hash_equals($currentLayoutFingerprint, (string) $snapshot['input_fingerprint']); ?>
+                    <tr><td><strong><?= fl_e($savedOption['name']) ?></strong><?php if (!empty($savedOption['notes'])): ?><small><?= fl_e($savedOption['notes']) ?></small><?php endif; ?></td><td><?= fl_e($savedOption['option_label']) ?><small><?= $snapshotCurrent ? 'منطبق با ورودی‌های فعلی' : 'مبنای ورودی تغییر کرده؛ نسخهٔ تاریخی' ?></small></td><td><?= isset($savedMetrics['flow_distance']) ? fl_e(number_format((float) $savedMetrics['flow_distance'], 2)) . ' بار‌ـ‌متر/هفته' : '—' ?></td><td><?php if (isset($savedMetrics['adjacent']) && is_array($savedMetrics['adjacent'])): ?><?= (int) ($savedMetrics['adjacent']['A'] ?? 0) ?> / <?= (int) ($savedMetrics['adjacent']['E'] ?? 0) ?> / <?= (int) ($savedMetrics['adjacent']['I'] ?? 0) ?><?php else: ?>—<?php endif; ?></td><td><?= fl_e($savedOption['created_at']) ?></td><td><form method="post" action="<?= fl_e(fl_url('project', 'deleteLayoutOption', ['id' => (int) $savedOption['id']])) ?>" onsubmit="return confirm('این نسخهٔ ذخیره‌شده حذف شود؟');"><?= $csrfField ?><button class="fl-button fl-button-danger" type="submit">حذف</button></form></td></tr>
+                    <?php if (!empty($savedMetrics['rectangles']) && is_array($savedMetrics['rectangles'])): ?><tr><td colspan="6"><details><summary>نمایش بلوک‌ها و مختصات نسخه</summary><ul><?php foreach ($savedMetrics['rectangles'] as $savedArea => $savedRect): ?><li><?= fl_e($savedArea) ?>: x=<?= fl_e(number_format((float) ($savedRect['x'] ?? 0), 2)) ?>، y=<?= fl_e(number_format((float) ($savedRect['y'] ?? 0), 2)) ?>، <?= fl_e(number_format((float) ($savedRect['width'] ?? 0), 2)) ?> × <?= fl_e(number_format((float) ($savedRect['height'] ?? 0), 2)) ?> متر</li><?php endforeach; ?></ul></details></td></tr><?php endif; ?>
+                <?php endforeach; ?>
+            </tbody></table></div><?php else: ?><div class="fl-empty"><strong>هنوز نسخه‌ای ذخیره نشده است</strong><span>از میان گزینه‌های دارای مرز و بدون تعارض X، موردی را برای مقایسه و بازبینی ثبت کنید.</span></div><?php endif; ?>
+        </section>
     </section>
     <?php endif; ?>
     <?php if ($activeStep === 'overview'): ?>

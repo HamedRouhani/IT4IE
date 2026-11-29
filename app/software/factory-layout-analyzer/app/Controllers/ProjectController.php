@@ -13,6 +13,7 @@ use App\Software\FactoryLayoutAnalyzer\Models\ProjectRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\RouteStepRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\SiteBoundaryRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\SiteObstacleRepository;
+use App\Software\FactoryLayoutAnalyzer\Models\SavedLayoutOptionRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\SupportServiceRepository;
 use App\Software\FactoryLayoutAnalyzer\Services\LayoutOptionGenerator;
 
@@ -178,6 +179,15 @@ final class ProjectController extends Controller
             $siteBoundary,
             $siteObstacles
         );
+        $savedLayoutOptions = (new SavedLayoutOptionRepository())->listForUser($userId, $id);
+        $currentLayoutFingerprint = $this->layoutInputFingerprint([
+            'areas' => $layoutAreas,
+            'flows' => $materialFlows,
+            'relationships' => $activityRelationships,
+            'working_days_per_week' => (int) ($project['working_days_per_week'] ?? 5),
+            'site_boundary' => $siteBoundary,
+            'site_obstacles' => $siteObstacles,
+        ]);
         $documentedProductionAreas = count(array_intersect($productionAreas, array_keys($productionSpacesByArea)));
         $orphanedProductionSpaces = array_values(array_filter(
             $productionSpaceRequirements,
@@ -253,6 +263,8 @@ final class ProjectController extends Controller
                 'totalM2' => $productionSpaceTotal,
             ],
             'layoutOptions' => $layoutOptions,
+            'savedLayoutOptions' => $savedLayoutOptions,
+            'currentLayoutFingerprint' => $currentLayoutFingerprint,
             'flowPeriods' => ['day' => 'روزانه', 'week' => 'هفتگی', 'month' => 'ماهانه', 'year' => 'سالانه'],
             'supportAreaSummary' => [
                 'knownCount' => $knownServiceAreaCount,
@@ -413,6 +425,117 @@ final class ProjectController extends Controller
             $projectId = isset($obstacle['project_id']) ? (int) $obstacle['project_id'] : 0;
         }
         $this->redirect($projectId > 0 ? fl_url('project', 'show', ['id' => $projectId, 'step' => 'site']) : fl_url('project', 'index'));
+    }
+
+    public function saveLayoutOption(int $id): void
+    {
+        $userId = $this->userId();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'layouts']));
+        if (function_exists('it4ie_require_csrf')) it4ie_require_csrf();
+        try {
+            foreach (['option_index', 'name', 'notes'] as $field) {
+                if (isset($_POST[$field]) && !is_scalar($_POST[$field])) throw new \InvalidArgumentException('ساختار یکی از ورودی‌های ذخیرهٔ گزینه معتبر نیست.');
+            }
+            if (!(new ProjectRepository())->findForUser($userId, $id)) throw new \InvalidArgumentException('پروژه پیدا نشد یا دسترسی به آن ندارید.');
+            if (!is_scalar($_POST['option_index'] ?? null)) throw new \InvalidArgumentException('گزینهٔ چیدمان معتبر نیست.');
+            if (trim((string) ($_POST['name'] ?? '')) === '') throw new \InvalidArgumentException('برای نسخهٔ ذخیره‌شده یک نام وارد کنید.');
+            $optionIndex = filter_var((string) $_POST['option_index'], FILTER_VALIDATE_INT);
+            if (!is_int($optionIndex) || $optionIndex < 0) throw new \InvalidArgumentException('گزینهٔ چیدمان معتبر نیست.');
+            $options = $this->generateCurrentLayoutOptions($userId, $id);
+            $option = $options['options'][$optionIndex] ?? null;
+            if (!is_array($option) || empty($options['boundary_configured']) || empty($option['feasible'])) {
+                throw new \InvalidArgumentException('فقط گزینهٔ جاگرفته در مرز سایت و بدون تعارض X قابل ذخیره است.');
+            }
+            $repository = new SavedLayoutOptionRepository();
+            if ($repository->countForProject($id) >= 20) throw new \InvalidArgumentException('برای هر پروژه حداکثر ۲۰ نسخهٔ چیدمان نگهداری می‌شود؛ نسخه‌های قدیمی را پاک کنید.');
+            $snapshot = [
+                'generated_at' => gmdate(DATE_ATOM),
+                'input_fingerprint' => (string) ($options['input_fingerprint'] ?? ''),
+                'option' => $option,
+                'site_boundary' => $options['site_boundary'] ?? null,
+                'site_obstacles' => $options['site_obstacles'] ?? [],
+            ];
+            $repository->create($id, $this->text('name', 180), (string) $option['label'], $snapshot, $this->text('notes', 2000, false));
+            fl_flash_set('success', 'نسخهٔ چیدمان همراه با معیارها و مبنای ورودی ذخیره شد.');
+        } catch (\InvalidArgumentException $e) {
+            fl_flash_set('danger', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Factory Layout option snapshot save failed: ' . $e->getMessage());
+            fl_flash_set('danger', 'ذخیرهٔ نسخهٔ چیدمان انجام نشد.');
+        }
+        $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'layouts']));
+    }
+
+    public function deleteLayoutOption(int $id): void
+    {
+        $userId = $this->userId();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') $this->redirect(fl_url('project', 'index'));
+        if (function_exists('it4ie_require_csrf')) it4ie_require_csrf();
+        $saved = null;
+        try {
+            $repository = new SavedLayoutOptionRepository();
+            $saved = $repository->findForUser($userId, $id);
+            if (!$saved) throw new \InvalidArgumentException('نسخهٔ چیدمان پیدا نشد یا دسترسی به آن ندارید.');
+            $repository->delete($id, (int) $saved['project_id']);
+            fl_flash_set('success', 'نسخهٔ ذخیره‌شدهٔ چیدمان حذف شد.');
+            $projectId = (int) $saved['project_id'];
+        } catch (\InvalidArgumentException $e) {
+            fl_flash_set('danger', $e->getMessage());
+            $projectId = isset($saved['project_id']) ? (int) $saved['project_id'] : 0;
+        } catch (\Throwable $e) {
+            error_log('Factory Layout option snapshot delete failed: ' . $e->getMessage());
+            fl_flash_set('danger', 'حذف نسخهٔ چیدمان انجام نشد.');
+            $projectId = isset($saved['project_id']) ? (int) $saved['project_id'] : 0;
+        }
+        $this->redirect($projectId > 0 ? fl_url('project', 'show', ['id' => $projectId, 'step' => 'layouts']) : fl_url('project', 'index'));
+    }
+
+    private function generateCurrentLayoutOptions(int $userId, int $projectId): array
+    {
+        $project = (new ProjectRepository())->findForUser($userId, $projectId);
+        if (!$project) throw new \InvalidArgumentException('پروژه پیدا نشد یا دسترسی به آن ندارید.');
+        $relationshipRepository = new ActivityRelationshipRepository();
+        $areas = $relationshipRepository->activityAreas($userId, $projectId);
+        $relationships = $relationshipRepository->listForProject($userId, $projectId);
+        $services = (new SupportServiceRepository())->listForProject($userId, $projectId);
+        $spaceRepository = new ProductionAreaSpaceRepository();
+        $spaceByArea = [];
+        foreach ($spaceRepository->listForProject($userId, $projectId) as $space) $spaceByArea[(string) $space['area_name']] = $space;
+        $layoutAreas = [];
+        foreach ($areas as $areaName) {
+            $matchingServices = array_values(array_filter($services, static fn(array $service): bool => (string) $service['name'] === $areaName));
+            $space = $spaceByArea[$areaName] ?? null;
+            if ($space !== null) $layoutAreas[] = ['name' => $areaName, 'area_m2' => $space['area_m2'], 'basis' => $space['area_basis']];
+            foreach ($matchingServices as $service) $layoutAreas[] = ['name' => $areaName, 'area_m2' => $service['area_m2'], 'basis' => $service['area_basis'] ?? ''];
+            if ($space === null && !$matchingServices) $layoutAreas[] = ['name' => $areaName, 'area_m2' => null, 'basis' => ''];
+        }
+        $flows = (new MaterialFlowRepository())->listForProject($userId, $projectId);
+        $boundary = (new SiteBoundaryRepository())->findForUser($userId, $projectId);
+        $obstacles = (new SiteObstacleRepository())->listForUser($userId, $projectId);
+        $workingDays = (int) ($project['working_days_per_week'] ?? 5);
+        $result = (new LayoutOptionGenerator())->generate(
+            $layoutAreas,
+            $flows,
+            $relationships,
+            $workingDays,
+            $boundary,
+            $obstacles
+        );
+        $result['input_fingerprint'] = $this->layoutInputFingerprint([
+            'areas' => $layoutAreas,
+            'flows' => $flows,
+            'relationships' => $relationships,
+            'working_days_per_week' => $workingDays,
+            'site_boundary' => $boundary,
+            'site_obstacles' => $obstacles,
+        ]);
+        return $result;
+    }
+
+    private function layoutInputFingerprint(array $inputs): string
+    {
+        $json = json_encode($inputs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        return hash('sha256', $json === false ? '' : $json);
     }
 
     /** @return array{usable_length_m:string,usable_width_m:string,evidence:string,notes:string} */
