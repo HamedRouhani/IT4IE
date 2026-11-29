@@ -16,7 +16,7 @@ final class LayoutOptionGenerator
      * @param list<array<string,mixed>> $relationships
      * @return array<string,mixed>
      */
-    public function generate(array $areas, array $flows, array $relationships, int $workingDaysPerWeek, ?array $siteBoundary = null): array
+    public function generate(array $areas, array $flows, array $relationships, int $workingDaysPerWeek, ?array $siteBoundary = null, array $siteObstacles = []): array
     {
         $issues = [];
         $warnings = [];
@@ -65,6 +65,17 @@ final class LayoutOptionGenerator
         }
         if ($siteBoundary === null) {
             $warnings[] = 'محدودهٔ مستطیلی قابل‌استفادهٔ سایت ثبت نشده است؛ گزینه‌ها صرفاً مفهومی‌اند و امکان‌پذیری مکانی آن‌ها تأیید نمی‌شود.';
+        }
+        foreach ($siteObstacles as $obstacle) {
+            $x = is_numeric($obstacle['x_m'] ?? null) ? (float) $obstacle['x_m'] : -1;
+            $y = is_numeric($obstacle['y_m'] ?? null) ? (float) $obstacle['y_m'] : -1;
+            $length = is_numeric($obstacle['length_m'] ?? null) ? (float) $obstacle['length_m'] : 0;
+            $width = is_numeric($obstacle['width_m'] ?? null) ? (float) $obstacle['width_m'] : 0;
+            if ($siteBoundary === null || $x < 0 || $y < 0 || $length <= 0 || $width <= 0
+                || $x + $length > $siteLength + self::EPSILON || $y + $width > $siteWidth + self::EPSILON) {
+                $issues[] = 'یکی از نواحی ممنوع خارج از محدوده یا دارای ابعاد نامعتبر است؛ اطلاعات مرز و موانع را بازبینی کنید.';
+                break;
+            }
         }
         if ($issues) {
             return ['ready' => false, 'issues' => array_values(array_unique($issues)), 'warnings' => [], 'options' => []];
@@ -145,7 +156,7 @@ final class LayoutOptionGenerator
         $options = [];
         $signatures = [];
         foreach ($specs as $spec) {
-            $layout = $this->construct($orders[$spec['key']], $byName, $flowByPair, $relationByPair, $spec['priority'], $siteBoundary);
+            $layout = $this->construct($orders[$spec['key']], $byName, $flowByPair, $relationByPair, $spec['priority'], $siteBoundary, $siteObstacles);
             if ($layout === null) continue;
             $signatureParts = [];
             foreach ($layout as $name => $rect) {
@@ -202,7 +213,7 @@ final class LayoutOptionGenerator
             $warnings[] = 'جریان مثبت قابل‌استفاده ثبت نشده؛ گزینه‌ها با روابط و هندسه ساخته می‌شوند و معیار فاصلهٔ بار قدرت تفکیک ندارد.';
         }
         $warnings[] = 'برای تبدیل جریان به مبنای هفتگی، روز = روز کاری ثبت‌شده، ماه = ۱۲/۵۲ هفته و سال = ۵۲ هفته فرض شده است.';
-        $warnings[] = 'هر فعالیت به‌شکل مربع با مساحت خالص ثبت‌شده رسم می‌شود؛ مرز مستطیلی کنترل می‌شود اما شکل نامنظم، راهرو، ستون، ورودی، خروجی و قیود ایمنی هنوز مدل نشده‌اند.';
+        $warnings[] = 'هر فعالیت به‌شکل مربع با مساحت خالص ثبت‌شده رسم می‌شود؛ موانع مستطیلی ثبت‌شده کنترل می‌شوند اما مرز نامنظم، راهرو، ورودی/خروجی و قیود ایمنی هنوز مدل نشده‌اند.';
         $warnings[] = 'گزینه‌ها هنگام مشاهده از داده‌های جاری ساخته می‌شوند و نسخهٔ ذخیره‌شده یا قابل‌ویرایش ندارند.';
 
         return [
@@ -217,20 +228,36 @@ final class LayoutOptionGenerator
             'relationship_counts' => $relationshipCounts,
             'boundary_configured' => $siteBoundary !== null,
             'site_boundary' => $siteBoundary,
+            'site_obstacles' => $siteObstacles,
         ];
     }
 
     /** @return array<string,array{name:string,area_m2:float,width:float,height:float,x:float,y:float}>|null */
-    private function construct(array $order, array $areas, array $flows, array $relationships, string $priority, ?array $siteBoundary): ?array
+    private function construct(array $order, array $areas, array $flows, array $relationships, string $priority, ?array $siteBoundary, array $siteObstacles): ?array
     {
         $layout = [];
         foreach ($order as $name) {
             $block = $areas[$name];
             if (!$layout) {
-                $block['x'] = 0.0;
-                $block['y'] = 0.0;
-                if (!$this->withinBoundary($block, $siteBoundary)) return null;
-                $layout[$name] = $block;
+                $starts = [[0.0, 0.0]];
+                foreach ($siteObstacles as $obstacle) {
+                    $ox = (float) $obstacle['x_m']; $oy = (float) $obstacle['y_m'];
+                    $ow = (float) $obstacle['length_m']; $oh = (float) $obstacle['width_m'];
+                    $starts[] = [$ox + $ow, $oy];
+                    $starts[] = [$ox, $oy + $oh];
+                    $starts[] = [$ox - $block['width'], $oy];
+                    $starts[] = [$ox, $oy - $block['height']];
+                }
+                $placed = false;
+                foreach ($starts as [$startX, $startY]) {
+                    $candidate = $block;
+                    $candidate['x'] = $startX; $candidate['y'] = $startY;
+                    if (!$this->withinBoundary($candidate, $siteBoundary) || $this->overlapsObstacles($candidate, $siteObstacles)) continue;
+                    $layout[$name] = $candidate;
+                    $placed = true;
+                    break;
+                }
+                if (!$placed) return null;
                 continue;
             }
 
@@ -253,8 +280,18 @@ final class LayoutOptionGenerator
                     $candidate['y'] = $candidateY;
                     if (!$this->withinBoundary($candidate, $siteBoundary)) continue;
                     if ($this->overlapsAny($candidate, $layout)) continue;
+                    if ($this->overlapsObstacles($candidate, $siteObstacles)) continue;
                     $key = round($candidateX, 6) . ':' . round($candidateY, 6);
                     $candidates[$key] = $candidate;
+                }
+            }
+            foreach ($siteObstacles as $obstacle) {
+                $ox = (float) $obstacle['x_m']; $oy = (float) $obstacle['y_m'];
+                $ow = (float) $obstacle['length_m']; $oh = (float) $obstacle['width_m'];
+                foreach ([[$ox - $block['width'], $oy], [$ox + $ow, $oy], [$ox, $oy - $block['height']], [$ox, $oy + $oh]] as [$candidateX, $candidateY]) {
+                    $candidate = $block; $candidate['x'] = $candidateX; $candidate['y'] = $candidateY;
+                    if (!$this->withinBoundary($candidate, $siteBoundary) || $this->overlapsAny($candidate, $layout) || $this->overlapsObstacles($candidate, $siteObstacles)) continue;
+                    $candidates[round($candidateX, 6) . ':' . round($candidateY, 6)] = $candidate;
                 }
             }
             if (!$candidates) return null;
@@ -279,13 +316,15 @@ final class LayoutOptionGenerator
             $layout[$name] = $best;
         }
 
-        $minX = min(array_column($layout, 'x'));
-        $minY = min(array_column($layout, 'y'));
-        foreach ($layout as &$rect) {
-            $rect['x'] -= $minX;
-            $rect['y'] -= $minY;
+        if ($siteBoundary === null) {
+            $minX = min(array_column($layout, 'x'));
+            $minY = min(array_column($layout, 'y'));
+            foreach ($layout as &$rect) {
+                $rect['x'] -= $minX;
+                $rect['y'] -= $minY;
+            }
+            unset($rect);
         }
-        unset($rect);
         ksort($layout, SORT_STRING);
         return $layout;
     }
@@ -314,6 +353,18 @@ final class LayoutOptionGenerator
                 && $candidate['x'] + $candidate['width'] > $other['x'] + self::EPSILON;
             $overlapY = $candidate['y'] < $other['y'] + $other['height'] - self::EPSILON
                 && $candidate['y'] + $candidate['height'] > $other['y'] + self::EPSILON;
+            if ($overlapX && $overlapY) return true;
+        }
+        return false;
+    }
+
+    private function overlapsObstacles(array $candidate, array $obstacles): bool
+    {
+        foreach ($obstacles as $obstacle) {
+            $overlapX = $candidate['x'] < (float) $obstacle['x_m'] + (float) $obstacle['length_m'] - self::EPSILON
+                && $candidate['x'] + $candidate['width'] > (float) $obstacle['x_m'] + self::EPSILON;
+            $overlapY = $candidate['y'] < (float) $obstacle['y_m'] + (float) $obstacle['width_m'] - self::EPSILON
+                && $candidate['y'] + $candidate['height'] > (float) $obstacle['y_m'] + self::EPSILON;
             if ($overlapX && $overlapY) return true;
         }
         return false;

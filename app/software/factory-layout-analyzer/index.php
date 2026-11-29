@@ -37,7 +37,7 @@ $controllers = [
 ];
 $allowedActions = [
     'dashboard' => ['index'],
-    'project' => ['index', 'create', 'store', 'show', 'edit', 'update', 'delete', 'saveSiteBoundary'],
+    'project' => ['index', 'create', 'store', 'show', 'edit', 'update', 'delete', 'saveSiteBoundary', 'saveSiteObstacle', 'deleteSiteObstacle'],
     'product' => ['create', 'store', 'edit', 'update', 'delete'],
     'route' => ['create', 'store', 'edit', 'update', 'delete', 'move'],
     'service' => ['create', 'store', 'edit', 'update', 'delete'],
@@ -68,7 +68,7 @@ try {
     $class = 'App\\Software\\FactoryLayoutAnalyzer\\Controllers\\' . $controllers[$controllerKey];
     if (!class_exists($class)) throw new RuntimeException('بارگذاری بخش درخواستی ممکن نشد.');
     $controller = new $class();
-    if ($controllerKey === 'project' && in_array($action, ['show', 'edit', 'update', 'delete', 'saveSiteBoundary'], true)) {
+    if ($controllerKey === 'project' && in_array($action, ['show', 'edit', 'update', 'delete', 'saveSiteBoundary', 'saveSiteObstacle', 'deleteSiteObstacle'], true)) {
         if (!is_int($id) || $id < 1) {
             http_response_code(404);
             throw new RuntimeException('پروژهٔ درخواستی پیدا نشد.');

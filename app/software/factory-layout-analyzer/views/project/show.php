@@ -2,6 +2,8 @@
     <?php
     // Keep mixed deployments safe while PHP files are uploaded together.
     $siteBoundary = is_array($siteBoundary ?? null) ? $siteBoundary : null;
+    $siteObstacles = is_array($siteObstacles ?? null) ? $siteObstacles : [];
+    $oldSiteObstacle = is_array($oldSiteObstacle ?? null) ? $oldSiteObstacle : [];
     $oldSiteBoundary = is_array($oldSiteBoundary ?? null) ? $oldSiteBoundary : [];
     $siteBoundaryStepAvailable = in_array('site', is_array($workflowSteps ?? null) ? $workflowSteps : [], true);
     ?>
@@ -142,6 +144,26 @@
             </div>
             <div class="fl-form-actions"><button class="fl-button fl-button-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> ذخیرهٔ محدوده</button></div>
         </form>
+        <?php if ($siteBoundary): ?>
+        <hr>
+        <div class="fl-card-head"><div><span class="fl-eyebrow">قید هندسی داخل سایت</span><h3>موانع و نواحی ممنوع</h3></div><span class="fl-workflow-position"><?= count($siteObstacles) ?> ناحیه</span></div>
+        <p class="fl-section-intro">مختصات از گوشهٔ بالای چپ مستطیل سایت و بر حسب متر وارد می‌شود. هر مستطیل باید کاملاً داخل مرز باشد؛ ستون، مخزن ثابت یا ناحیهٔ غیرقابل‌ساخت را می‌توان ثبت کرد.</p>
+        <?php if ($siteObstacles): ?><div class="fl-table-wrap"><table class="fl-table"><thead><tr><th>ناحیه</th><th>مبدأ X, Y</th><th>ابعاد طول × عرض</th><th>منبع</th><th>عملیات</th></tr></thead><tbody>
+            <?php foreach ($siteObstacles as $obstacle): ?><tr><td><strong><?= fl_e($obstacle['name']) ?></strong><?php if (!empty($obstacle['notes'])): ?><small><?= fl_e($obstacle['notes']) ?></small><?php endif; ?></td><td><?= fl_e($obstacle['x_m']) ?>، <?= fl_e($obstacle['y_m']) ?> متر</td><td><?= fl_e($obstacle['length_m']) ?> × <?= fl_e($obstacle['width_m']) ?> متر</td><td><?= fl_e($obstacle['evidence']) ?></td><td><form method="post" action="<?= fl_e(fl_url('project', 'deleteSiteObstacle', ['id' => (int) $obstacle['id']])) ?>" onsubmit="return confirm('این ناحیهٔ ممنوع حذف شود؟');"><?= $csrfField ?><button class="fl-button fl-button-danger" type="submit">حذف</button></form></td></tr><?php endforeach; ?>
+        </tbody></table></div><?php endif; ?>
+        <?php $obstacleForm = $oldSiteObstacle; ?>
+        <form class="fl-form" method="post" action="<?= fl_e(fl_url('project', 'saveSiteObstacle', ['id' => (int) $project['id']])) ?>">
+            <?= $csrfField ?><div class="fl-form-grid">
+                <label>نام مانع / ناحیهٔ ممنوع *<input name="name" maxlength="180" required value="<?= fl_e($obstacleForm['name'] ?? '') ?>" placeholder="مثلاً ستون C3"></label>
+                <label>مختصات X از گوشهٔ چپ (متر) *<input name="x_m" inputmode="decimal" pattern="[0-9۰-۹٠-٩]+([٫.][0-9۰-۹٠-٩]{1,2})?" maxlength="13" required value="<?= fl_e(fl_latin_digits((string) ($obstacleForm['x_m'] ?? ''))) ?>"></label>
+                <label>مختصات Y از گوشهٔ بالا (متر) *<input name="y_m" inputmode="decimal" pattern="[0-9۰-۹٠-٩]+([٫.][0-9۰-۹٠-٩]{1,2})?" maxlength="13" required value="<?= fl_e(fl_latin_digits((string) ($obstacleForm['y_m'] ?? ''))) ?>"></label>
+                <label>طول مستطیل (متر) *<input name="length_m" inputmode="decimal" pattern="[0-9۰-۹٠-٩]+([٫.][0-9۰-۹٠-٩]{1,2})?" maxlength="13" required value="<?= fl_e(fl_latin_digits((string) ($obstacleForm['length_m'] ?? ''))) ?>"></label>
+                <label>عرض مستطیل (متر) *<input name="width_m" inputmode="decimal" pattern="[0-9۰-۹٠-٩]+([٫.][0-9۰-۹٠-٩]{1,2})?" maxlength="13" required value="<?= fl_e(fl_latin_digits((string) ($obstacleForm['width_m'] ?? ''))) ?>"></label>
+                <label class="fl-span-2">منبع نقشه یا برداشت *<input name="evidence" maxlength="500" required value="<?= fl_e($obstacleForm['evidence'] ?? '') ?>" placeholder="مثلاً نقشهٔ سازه، محور C3"></label>
+                <label class="fl-span-2">یادداشت<textarea name="notes" rows="2" maxlength="1000"><?= fl_e($obstacleForm['notes'] ?? '') ?></textarea></label>
+            </div><div class="fl-form-actions"><button class="fl-button fl-button-primary" type="submit"><i class="fa-solid fa-plus"></i> ثبت ناحیهٔ ممنوع</button></div>
+        </form>
+        <?php endif; ?>
     </section>
     <?php endif; ?>
 
@@ -448,6 +470,7 @@
                         <header><div><span class="fl-eyebrow">گزینهٔ <?= $optionIndex + 1 ?></span><h3><?= fl_e($option['label']) ?></h3></div><span class="fl-layout-rank"><?= fl_e($paretoBadge) ?></span></header>
                         <svg class="fl-layout-svg" viewBox="0 0 <?= fl_e(number_format((float) $viewWidth, 4, '.', '')) ?> <?= fl_e(number_format((float) $viewHeight, 4, '.', '')) ?>" role="img" aria-label="نمای بلوکی گزینهٔ <?= $optionIndex + 1 ?>؛ مرز مستطیلی سایت و بلوک‌های فعالیت">
                             <?php if (!empty($layoutOptions['site_boundary'])): ?><rect x="0" y="0" width="<?= fl_e(number_format((float) $viewWidth, 4, '.', '')) ?>" height="<?= fl_e(number_format((float) $viewHeight, 4, '.', '')) ?>" fill="none" stroke="#1d4ed8" stroke-width="0.35" stroke-dasharray="1 0.6" vector-effect="non-scaling-stroke" /><?php endif; ?>
+                            <?php foreach (($layoutOptions['site_obstacles'] ?? []) as $obstacle): ?><rect x="<?= fl_e(number_format((float) $obstacle['x_m'], 4, '.', '')) ?>" y="<?= fl_e(number_format((float) $obstacle['y_m'], 4, '.', '')) ?>" width="<?= fl_e(number_format((float) $obstacle['length_m'], 4, '.', '')) ?>" height="<?= fl_e(number_format((float) $obstacle['width_m'], 4, '.', '')) ?>" fill="#64748b" fill-opacity=".72" stroke="#334155" stroke-width=".2" stroke-dasharray=".4 .2" vector-effect="non-scaling-stroke"><title><?= fl_e($obstacle['name']) ?> · ناحیهٔ ممنوع</title></rect><?php endforeach; ?>
                             <?php foreach ($option['rectangles'] as $areaName => $rectangle): $blockNumber++; $fontSize = max(0.45, min($rectangle['width'], $rectangle['height']) * 0.22); ?>
                                 <rect x="<?= fl_e(number_format((float) $rectangle['x'], 4, '.', '')) ?>" y="<?= fl_e(number_format((float) $rectangle['y'], 4, '.', '')) ?>" width="<?= fl_e(number_format((float) $rectangle['width'], 4, '.', '')) ?>" height="<?= fl_e(number_format((float) $rectangle['height'], 4, '.', '')) ?>" fill="<?= $colors[($blockNumber - 1) % count($colors)] ?>" stroke="#334155" stroke-width="0.12" vector-effect="non-scaling-stroke" />
                                 <text x="<?= fl_e(number_format((float) ($rectangle['x'] + $rectangle['width'] / 2), 4, '.', '')) ?>" y="<?= fl_e(number_format((float) ($rectangle['y'] + $rectangle['height'] / 2), 4, '.', '')) ?>" text-anchor="middle" dominant-baseline="middle" font-size="<?= fl_e(number_format($fontSize, 3, '.', '')) ?>" fill="#0f172a"><?= $blockNumber ?></text>

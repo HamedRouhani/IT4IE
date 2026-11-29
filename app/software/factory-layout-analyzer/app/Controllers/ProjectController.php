@@ -12,6 +12,7 @@ use App\Software\FactoryLayoutAnalyzer\Models\ProductionAreaSpaceRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\ProjectRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\RouteStepRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\SiteBoundaryRepository;
+use App\Software\FactoryLayoutAnalyzer\Models\SiteObstacleRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\SupportServiceRepository;
 use App\Software\FactoryLayoutAnalyzer\Services\LayoutOptionGenerator;
 
@@ -84,6 +85,12 @@ final class ProjectController extends Controller
         }
         $siteBoundaryRepository = new SiteBoundaryRepository();
         $siteBoundary = $siteBoundaryRepository->findForUser($userId, $id);
+        $siteObstacles = (new SiteObstacleRepository())->listForUser($userId, $id);
+        $oldSiteObstacleState = $_SESSION['fl_old_site_obstacle'] ?? null;
+        unset($_SESSION['fl_old_site_obstacle']);
+        $oldSiteObstacle = is_array($oldSiteObstacleState)
+            && (int) ($oldSiteObstacleState['at'] ?? 0) >= time() - 900
+            && is_array($oldSiteObstacleState['data'] ?? null) ? $oldSiteObstacleState['data'] : [];
         $oldSiteBoundaryState = $_SESSION['fl_old_site_boundary'] ?? null;
         unset($_SESSION['fl_old_site_boundary']);
         $oldSiteBoundary = is_array($oldSiteBoundaryState)
@@ -168,7 +175,8 @@ final class ProjectController extends Controller
             $materialFlows,
             $activityRelationships,
             (int) ($project['working_days_per_week'] ?? 5),
-            $siteBoundary
+            $siteBoundary,
+            $siteObstacles
         );
         $documentedProductionAreas = count(array_intersect($productionAreas, array_keys($productionSpacesByArea)));
         $orphanedProductionSpaces = array_values(array_filter(
@@ -235,6 +243,8 @@ final class ProjectController extends Controller
             'oldSpaceForm' => $oldSpaceForm,
             'productionSpacesByArea' => $productionSpacesByArea,
             'siteBoundary' => $siteBoundary,
+            'siteObstacles' => $siteObstacles,
+            'oldSiteObstacle' => $oldSiteObstacle,
             'oldSiteBoundary' => $oldSiteBoundary,
             'orphanedProductionSpaces' => $orphanedProductionSpaces,
             'productionSpaceSummary' => [
@@ -310,6 +320,12 @@ final class ProjectController extends Controller
             $width = $this->decimal('usable_width_m', 0.1, 100000, 'عرض محدودهٔ قابل‌استفاده');
             $evidence = $this->text('evidence', 500);
             $notes = $this->text('notes', 5000, false);
+            foreach ((new SiteObstacleRepository())->listForUser($userId, $id) as $obstacle) {
+                if ((float) $obstacle['x_m'] + (float) $obstacle['length_m'] > $length + 0.000001
+                    || (float) $obstacle['y_m'] + (float) $obstacle['width_m'] > $width + 0.000001) {
+                    throw new \InvalidArgumentException('ابعاد جدید محدوده بعضی نواحی ممنوع ثبت‌شده را بیرون می‌گذارد؛ ابتدا مختصات آن نواحی را اصلاح یا حذف کنید.');
+                }
+            }
             (new SiteBoundaryRepository())->save($id, [
                 'usable_length_m' => $length,
                 'usable_width_m' => $width,
@@ -326,6 +342,77 @@ final class ProjectController extends Controller
             $_SESSION['fl_old_site_boundary'] = ['at' => time(), 'data' => $this->siteBoundaryOldInput()];
         }
         $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'site']));
+    }
+
+    public function saveSiteObstacle(int $id): void
+    {
+        $userId = $this->userId();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'site']));
+        }
+        if (function_exists('it4ie_require_csrf')) it4ie_require_csrf();
+        $old = [];
+        foreach (['name', 'x_m', 'y_m', 'length_m', 'width_m', 'evidence', 'notes'] as $field) {
+            $old[$field] = is_scalar($_POST[$field] ?? null) ? trim((string) $_POST[$field]) : '';
+            if (isset($_POST[$field]) && !is_scalar($_POST[$field])) {
+                fl_flash_set('danger', 'ساختار یکی از ورودی‌های ناحیهٔ ممنوع معتبر نیست.');
+                $_SESSION['fl_old_site_obstacle'] = ['at' => time(), 'data' => $old];
+                $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'site']));
+            }
+        }
+        try {
+            $project = (new ProjectRepository())->findForUser($userId, $id);
+            if (!$project) throw new \InvalidArgumentException('پروژه پیدا نشد یا دسترسی به آن ندارید.');
+            $boundary = (new SiteBoundaryRepository())->findForUser($userId, $id);
+            if (!$boundary) throw new \InvalidArgumentException('ابتدا محدودهٔ قابل‌استفادهٔ سایت را ثبت کنید.');
+            $data = [
+                'name' => $this->text('name', 180),
+                'x_m' => $this->decimal('x_m', 0, 100000, 'مختصات طولی'),
+                'y_m' => $this->decimal('y_m', 0, 100000, 'مختصات عرضی'),
+                'length_m' => $this->decimal('length_m', 0.01, 100000, 'طول ناحیهٔ ممنوع'),
+                'width_m' => $this->decimal('width_m', 0.01, 100000, 'عرض ناحیهٔ ممنوع'),
+                'evidence' => $this->text('evidence', 500),
+                'notes' => $this->text('notes', 1000, false),
+            ];
+            if ($data['x_m'] + $data['length_m'] > (float) $boundary['usable_length_m'] + 0.000001
+                || $data['y_m'] + $data['width_m'] > (float) $boundary['usable_width_m'] + 0.000001) {
+                throw new \InvalidArgumentException('مستطیل ناحیهٔ ممنوع باید کاملاً داخل محدودهٔ قابل‌استفاده قرار گیرد.');
+            }
+            (new SiteObstacleRepository())->create($id, $data);
+            fl_flash_set('success', 'ناحیهٔ ممنوع ثبت شد و در گزینه‌سازی چیدمان لحاظ می‌شود.');
+        } catch (\InvalidArgumentException $e) {
+            fl_flash_set('danger', $e->getMessage());
+            $_SESSION['fl_old_site_obstacle'] = ['at' => time(), 'data' => $old];
+        } catch (\Throwable $e) {
+            error_log('Factory Layout site obstacle save failed: ' . $e->getMessage());
+            fl_flash_set('danger', 'ثبت ناحیهٔ ممنوع انجام نشد؛ ورودی‌ها را بازبینی کنید.');
+            $_SESSION['fl_old_site_obstacle'] = ['at' => time(), 'data' => $old];
+        }
+        $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'site']));
+    }
+
+    public function deleteSiteObstacle(int $id): void
+    {
+        $userId = $this->userId();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') $this->redirect(fl_url('project', 'index'));
+        if (function_exists('it4ie_require_csrf')) it4ie_require_csrf();
+        $obstacle = null;
+        try {
+            $repository = new SiteObstacleRepository();
+            $obstacle = $repository->findForUser($userId, $id);
+            if (!$obstacle) throw new \InvalidArgumentException('ناحیهٔ ممنوع پیدا نشد یا دسترسی به آن ندارید.');
+            $repository->delete($id, (int) $obstacle['project_id']);
+            fl_flash_set('success', 'ناحیهٔ ممنوع حذف شد.');
+            $projectId = (int) $obstacle['project_id'];
+        } catch (\InvalidArgumentException $e) {
+            fl_flash_set('danger', $e->getMessage());
+            $projectId = isset($obstacle['project_id']) ? (int) $obstacle['project_id'] : 0;
+        } catch (\Throwable $e) {
+            error_log('Factory Layout site obstacle delete failed: ' . $e->getMessage());
+            fl_flash_set('danger', 'حذف ناحیهٔ ممنوع انجام نشد.');
+            $projectId = isset($obstacle['project_id']) ? (int) $obstacle['project_id'] : 0;
+        }
+        $this->redirect($projectId > 0 ? fl_url('project', 'show', ['id' => $projectId, 'step' => 'site']) : fl_url('project', 'index'));
     }
 
     /** @return array{usable_length_m:string,usable_width_m:string,evidence:string,notes:string} */
