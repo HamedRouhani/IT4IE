@@ -1,4 +1,10 @@
 <main class="fl-page" dir="rtl">
+    <?php
+    // Keep mixed deployments safe while PHP files are uploaded together.
+    $siteBoundary = is_array($siteBoundary ?? null) ? $siteBoundary : null;
+    $oldSiteBoundary = is_array($oldSiteBoundary ?? null) ? $oldSiteBoundary : [];
+    $siteBoundaryStepAvailable = in_array('site', is_array($workflowSteps ?? null) ? $workflowSteps : [], true);
+    ?>
     <header class="fl-page-head"><div><span class="fl-eyebrow">پروژهٔ چیدمان · <?= fl_e($project['project_code'] ?: 'بدون کد') ?></span><h1><i class="fa-solid fa-industry"></i> <?= fl_e($project['title']) ?></h1><p><?= fl_e($project['facility_name'] ?: 'نام کارخانه ثبت نشده') ?><?= $project['industry'] ? ' · ' . fl_e($project['industry']) : '' ?></p></div><div class="fl-actions"><a class="fl-button fl-button-primary" href="<?= fl_e(fl_url('project', 'edit', ['id' => (int) $project['id']])) ?>"><i class="fa-solid fa-pen"></i> ویرایش مشخصات</a><a class="fl-button fl-button-ghost" href="<?= fl_e(fl_url('project', 'index')) ?>">همهٔ پروژه‌ها</a></div></header>
     <?php if (!empty($flash)): ?><div class="fl-alert <?= fl_e($flash['type']) ?>" role="status"><?= fl_e($flash['message']) ?></div><?php endif; ?>
 
@@ -11,8 +17,14 @@
         'services' => ['title' => 'خدمات پشتیبان', 'description' => 'گام S'],
         'relationships' => ['title' => 'روابط فعالیت‌ها', 'description' => 'نمودار و ماتریس REL'],
         'space' => ['title' => 'نیاز فضای تولید', 'description' => 'برآورد فضای بخش‌ها'],
+        'site' => ['title' => 'محدودهٔ سایت', 'description' => 'مرز مستطیلی قابل‌استفاده'],
         'layouts' => ['title' => 'گزینه‌های چیدمان', 'description' => 'تولید بلوکی و رتبه‌بندی'],
     ];
+    $layoutBoundaryVerified = !empty($layoutOptions['boundary_configured']);
+    $verifiedFeasibleLayoutCount = count(array_filter(
+        $layoutOptions['options'],
+        static fn(array $option): bool => !empty($option['boundary_fit']) && !empty($option['feasible'])
+    ));
     $workflowDone = [
         'overview' => true,
         'products' => count($products) > 0,
@@ -21,7 +33,8 @@
         'services' => count($supportServices) > 0,
         'relationships' => $slpReadiness['relationshipsComplete'],
         'space' => count($productionAreas) > 0 && $slpReadiness['documentedProductionAreas'] === count($productionAreas),
-        'layouts' => !empty($layoutOptions['ready']) && count(array_filter($layoutOptions['options'], static fn(array $option): bool => $option['feasible'])) > 0,
+        'site' => $siteBoundaryStepAvailable && !empty($slpReadiness['siteBoundaryConfigured']) && $siteBoundary !== null,
+        'layouts' => !empty($layoutOptions['ready']) && $verifiedFeasibleLayoutCount > 0,
     ];
     $activePosition = array_search($activeStep, $workflowSteps, true);
     $previousStep = $activePosition > 0 ? $workflowSteps[$activePosition - 1] : null;
@@ -40,7 +53,8 @@
         'flows' => 'پس از تعریف فعالیت‌ها، جابه‌جایی‌های جهت‌دار بین مبدأ و مقصد را با دوره و منبع داده ثبت کنید.',
         'relationships' => 'برای زوج فعالیت‌ها کد نزدیکی و دلیل قابل بررسی ثبت کنید؛ زوج‌های ارزیابی‌نشده را با U اشتباه نگیرید.',
         'space' => 'برای هر بخش تولیدی، مساحت موردنیاز و اجزای منظورشده در برآورد را همراه با مبنا ثبت کنید.',
-        'layouts' => 'پس از ثبت مساحت همهٔ فعالیت‌ها، گزینه‌های بلوکی مقدماتی را بسازید و معیارهای جریان، روابط و تعارض X را مقایسه کنید.',
+        'site' => 'طول و عرض مستطیل قابل‌استفاده را از نقشه یا برداشت معتبر ثبت کنید؛ محدوده باید نواحی غیرقابل‌استفاده را از قبل کنار گذاشته باشد.',
+        'layouts' => 'پس از ثبت مساحت فعالیت‌ها و محدودهٔ قابل‌استفاده، گزینه‌های بلوکی مقدماتی را بسازید و جریان، روابط، مرز سایت و تعارض X را مقایسه کنید.',
     ];
     ?>
     <nav class="fl-workflow" aria-label="مراحل طراحی چیدمان">
@@ -78,6 +92,9 @@
         ['code' => 'A', 'label' => 'نیاز فضای تولیدی', 'value' => $slpReadiness['documentedProductionAreas'] . ' از ' . $slpReadiness['productionAreas'] . ' بخش دارای برآورد', 'ready' => $slpReadiness['productionAreas'] > 0 && $slpReadiness['documentedProductionAreas'] === $slpReadiness['productionAreas']],
         ['code' => 'T', 'label' => 'تقویم و زمان‌بندی', 'value' => $periodLabel . ' · ' . (int) $project['shifts_per_day'] . ' شیفت، ' . $project['hours_per_shift'] . ' ساعت', 'ready' => $slpReadiness['calendarConfigured']],
     ];
+    if ($siteBoundaryStepAvailable) {
+        $slpReadinessItems[] = ['code' => 'SITE', 'label' => 'محدودهٔ مستطیلی قابل‌استفاده', 'value' => $siteBoundary ? number_format((float) $siteBoundary['usable_length_m'], 2) . ' × ' . number_format((float) $siteBoundary['usable_width_m'], 2) . ' متر' : 'ثبت نشده', 'ready' => !empty($slpReadiness['siteBoundaryConfigured']) && $siteBoundary !== null];
+    }
     ?>
     <section class="fl-card fl-readiness" aria-labelledby="slp-readiness-title">
         <div class="fl-card-head"><div><span class="fl-eyebrow">مبنای پروژه و SLP · کنترل ورودی‌ها</span><h2 id="slp-readiness-title">آمادگی داده‌های پروژه</h2></div><span class="fl-readiness-count"><?= count(array_filter($slpReadinessItems, static fn(array $item): bool => $item['ready'])) ?> از <?= count($slpReadinessItems) ?></span></div>
@@ -106,6 +123,25 @@
             <div class="fl-detail-wide"><dt>قیود قطعی شناخته‌شده</dt><dd><?= nl2br(fl_e($project['hard_constraints'] ?: 'ثبت نشده است.')) ?></dd></div>
             <div class="fl-detail-wide"><dt>منابع و مبنای اطلاعات</dt><dd><?= nl2br(fl_e($project['baseline_sources'] ?: 'ثبت نشده است.')) ?></dd></div>
         </dl>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($activeStep === 'site'): $siteBoundaryForm = array_merge($siteBoundary ?? [], $oldSiteBoundary); ?>
+    <section class="fl-card">
+        <div class="fl-card-head"><div><span class="fl-eyebrow">گام هندسی مقدماتی</span><h2>محدودهٔ مستطیلی قابل‌استفاده</h2></div><span class="fl-status <?= $siteBoundary ? 'status-completed' : 'status-draft' ?>"><?= $siteBoundary ? 'ثبت شده' : 'نیازمند ثبت' ?></span></div>
+        <p class="fl-section-intro">ابعاد مستطیل داخلی‌ای را وارد کنید که بلوک‌های فعالیت باید کاملاً در آن جا شوند. این ابعاد باید نواحی غیرقابل‌استفاده را از قبل کنار گذاشته باشند؛ محدودهٔ نامنظم، ستون‌ها، ورودی‌ها، راهروها و ضوابط ایمنی در این گام مدل نمی‌شوند.</p>
+        <aside class="fl-inline-note"><i class="fa-solid fa-graduation-cap"></i><span>پیش از ثبت، <a href="<?= fl_e(fl_url('learn', 'show', ['lesson' => 'usable-site-boundary'])) ?>">درس تعریف محدودهٔ قابل‌استفاده</a> را ببینید؛ نسبت مساحت به‌تنهایی جاگیری بلوک‌ها را تضمین نمی‌کند.</span></aside>
+        <?php if ($siteBoundary): ?><div class="fl-inline-note"><i class="fa-solid fa-ruler-combined"></i><span>مبنای ابعاد: <?= fl_e($siteBoundary['evidence']) ?><?= !empty($siteBoundary['notes']) ? ' · ' . fl_e($siteBoundary['notes']) : '' ?></span></div><?php endif; ?>
+        <form class="fl-form" method="post" action="<?= fl_e(fl_url('project', 'saveSiteBoundary', ['id' => (int) $project['id']])) ?>">
+            <?= $csrfField ?>
+            <div class="fl-form-grid">
+                <label>طول قابل‌استفاده (متر) *<input type="text" name="usable_length_m" inputmode="decimal" pattern="[0-9۰-۹٠-٩]+([٫.][0-9۰-۹٠-٩]{1,2})?" maxlength="13" required value="<?= fl_e(fl_latin_digits((string) ($siteBoundaryForm['usable_length_m'] ?? ''))) ?>" placeholder="مثلاً 60"><small>بعد طولی مستطیل در نمای بلوکی است.</small></label>
+                <label>عرض قابل‌استفاده (متر) *<input type="text" name="usable_width_m" inputmode="decimal" pattern="[0-9۰-۹٠-٩]+([٫.][0-9۰-۹٠-٩]{1,2})?" maxlength="13" required value="<?= fl_e(fl_latin_digits((string) ($siteBoundaryForm['usable_width_m'] ?? ''))) ?>" placeholder="مثلاً 35"><small>بعد عرضی مستطیل در نمای بلوکی است.</small></label>
+                <label class="fl-span-2">منبع برداشت یا نقشه *<input name="evidence" maxlength="500" required value="<?= fl_e($siteBoundaryForm['evidence'] ?? '') ?>" placeholder="مثلاً نقشهٔ معماری سالن، نسخهٔ ۲، برداشت ۱۴۰۵/۰۸/۲۰"></label>
+                <label class="fl-span-2">توضیحات تکمیلی<textarea name="notes" rows="3" maxlength="5000" placeholder="توضیح دهید چه بخش‌هایی از محدوده حذف یا خارج از دسترس فرض شده‌اند."><?= fl_e($siteBoundaryForm['notes'] ?? '') ?></textarea></label>
+            </div>
+            <div class="fl-form-actions"><button class="fl-button fl-button-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> ذخیرهٔ محدوده</button></div>
+        </form>
     </section>
     <?php endif; ?>
 
@@ -395,19 +431,23 @@
                 <article><span>فعالیت‌های دارای مساحت</span><strong><?= (int) $layoutOptions['area_count'] ?></strong><small>مجموع خالص <?= fl_e(number_format((float) $layoutOptions['total_area'], 2)) ?> مترمربع</small></article>
                 <article><span>پوشش روابط ثبت‌شده</span><strong><?= (int) $layoutOptions['rated_pair_count'] ?> از <?= (int) $layoutOptions['possible_pair_count'] ?></strong><small>زوج بدون رابطه، ارزیابی‌نشده است؛ U فرض نمی‌شود.</small></article>
             </div>
-            <?php if (!array_filter($layoutOptions['options'], static fn(array $option): bool => $option['feasible'])): ?>
-                <div class="fl-alert danger" role="alert">هیچ گزینه‌ای همهٔ روابط X را رعایت نکرده است. این گزینه‌ها را به‌عنوان طرح مجاز انتخاب نکنید؛ روابط X یا داده‌های فعالیت‌ها را بازبینی کنید.</div>
+            <?php if (!$layoutBoundaryVerified || $verifiedFeasibleLayoutCount === 0): ?>
+                <div class="fl-alert danger" role="alert"><?= !$layoutBoundaryVerified ? 'محدودهٔ سایت ثبت نشده است؛ این گزینه‌ها فقط برای آموزش نمایش داده می‌شوند و امکان‌پذیری مکانی آن‌ها تأیید نشده است.' : 'گزینه‌ای که هم‌زمان در محدودهٔ ثبت‌شده جا شود و تعارض X نداشته باشد پیدا نشد. ابعاد محدوده یا داده‌های فضا و روابط را بازبینی کنید.' ?></div>
             <?php endif; ?>
             <div class="fl-layout-option-grid">
                 <?php foreach ($layoutOptions['options'] as $optionIndex => $option): ?>
                     <?php
                     $colors = ['#dbeafe', '#dcfce7', '#fef3c7', '#f3e8ff', '#ffe4e6', '#cffafe', '#e2e8f0', '#ffedd5', '#ede9fe', '#ecfccb', '#fae8ff', '#d1fae5'];
                     $blockNumber = 0;
-                    $paretoBadge = !$option['feasible'] ? 'ناسازگار با X' : ($option['pareto_rank'] === 1 ? 'جبههٔ ۱ · غیرمغلوب' : 'جبههٔ ' . (int) $option['pareto_rank']);
+                    $optionIsFeasible = $layoutBoundaryVerified && !empty($option['boundary_fit']) && !empty($option['feasible']);
+                    $paretoBadge = empty($option['boundary_fit']) ? 'مرز سایت بررسی نشده' : ($option['x_violations'] > 0 ? 'ناسازگار با X' : ($option['pareto_rank'] === 1 ? 'جبههٔ ۱ · غیرمغلوب' : 'جبههٔ ' . (int) $option['pareto_rank']));
+                    $viewWidth = $layoutOptions['site_boundary']['usable_length_m'] ?? $option['width'];
+                    $viewHeight = $layoutOptions['site_boundary']['usable_width_m'] ?? $option['height'];
                     ?>
-                    <article class="fl-layout-option <?= $option['feasible'] ? '' : 'is-infeasible' ?>">
+                    <article class="fl-layout-option <?= $optionIsFeasible ? '' : 'is-infeasible' ?>">
                         <header><div><span class="fl-eyebrow">گزینهٔ <?= $optionIndex + 1 ?></span><h3><?= fl_e($option['label']) ?></h3></div><span class="fl-layout-rank"><?= fl_e($paretoBadge) ?></span></header>
-                        <svg class="fl-layout-svg" viewBox="0 0 <?= fl_e(number_format((float) $option['width'], 4, '.', '')) ?> <?= fl_e(number_format((float) $option['height'], 4, '.', '')) ?>" role="img" aria-label="نمای بلوکی گزینهٔ <?= $optionIndex + 1 ?>؛ مستطیل‌ها مساحت نسبی فعالیت‌ها را نشان می‌دهند">
+                        <svg class="fl-layout-svg" viewBox="0 0 <?= fl_e(number_format((float) $viewWidth, 4, '.', '')) ?> <?= fl_e(number_format((float) $viewHeight, 4, '.', '')) ?>" role="img" aria-label="نمای بلوکی گزینهٔ <?= $optionIndex + 1 ?>؛ مرز مستطیلی سایت و بلوک‌های فعالیت">
+                            <?php if (!empty($layoutOptions['site_boundary'])): ?><rect x="0" y="0" width="<?= fl_e(number_format((float) $viewWidth, 4, '.', '')) ?>" height="<?= fl_e(number_format((float) $viewHeight, 4, '.', '')) ?>" fill="none" stroke="#1d4ed8" stroke-width="0.35" stroke-dasharray="1 0.6" vector-effect="non-scaling-stroke" /><?php endif; ?>
                             <?php foreach ($option['rectangles'] as $areaName => $rectangle): $blockNumber++; $fontSize = max(0.45, min($rectangle['width'], $rectangle['height']) * 0.22); ?>
                                 <rect x="<?= fl_e(number_format((float) $rectangle['x'], 4, '.', '')) ?>" y="<?= fl_e(number_format((float) $rectangle['y'], 4, '.', '')) ?>" width="<?= fl_e(number_format((float) $rectangle['width'], 4, '.', '')) ?>" height="<?= fl_e(number_format((float) $rectangle['height'], 4, '.', '')) ?>" fill="<?= $colors[($blockNumber - 1) % count($colors)] ?>" stroke="#334155" stroke-width="0.12" vector-effect="non-scaling-stroke" />
                                 <text x="<?= fl_e(number_format((float) ($rectangle['x'] + $rectangle['width'] / 2), 4, '.', '')) ?>" y="<?= fl_e(number_format((float) ($rectangle['y'] + $rectangle['height'] / 2), 4, '.', '')) ?>" text-anchor="middle" dominant-baseline="middle" font-size="<?= fl_e(number_format($fontSize, 3, '.', '')) ?>" fill="#0f172a"><?= $blockNumber ?></text>
@@ -428,7 +468,7 @@
                     </article>
                 <?php endforeach; ?>
             </div>
-            <aside class="fl-note fl-layout-method"><i class="fa-solid fa-graduation-cap"></i><div><strong>روش ساخت و رتبه‌بندی</strong><p>ترتیب‌های جریان‌محور، رابطه‌محور و مساحت‌محور با جانمایی سازنده تولید می‌شوند. فاصلهٔ بار برابر مجموع جریان هفتگی هر زوج ضرب‌در فاصلهٔ منهتن مراکز بلوک‌هاست. گزینه‌ای برتر است که در همهٔ معیارها بدتر نباشد و دست‌کم در یک معیار بهتر باشد؛ X نیز شرط امکان‌پذیری است. رتبه‌های برابر، سازش‌های غیرمغلوب را نشان می‌دهند.</p></div></aside>
+            <aside class="fl-note fl-layout-method"><i class="fa-solid fa-graduation-cap"></i><div><strong>روش ساخت و رتبه‌بندی</strong><p>ترتیب‌های جریان‌محور، رابطه‌محور و مساحت‌محور با جانمایی سازنده تولید می‌شوند. فاصلهٔ بار برابر مجموع جریان هفتگی هر زوج ضرب‌در فاصلهٔ منهتن مراکز بلوک‌هاست. <?= $layoutBoundaryVerified ? 'گزینهٔ قابل‌قبول باید هم در مستطیل قابل‌استفاده جا شود و هم تعارض X نداشته باشد؛ رتبه‌ها فقط بین گزینه‌های قابل‌قبول محاسبه می‌شوند.' : 'تا وقتی مرز سایت ثبت نشده، امکان‌پذیری مکانی گزینه‌ها و رتبهٔ نهایی آن‌ها تأیید نشده است.' ?> رتبه‌های برابر، سازش‌های غیرمغلوب را نشان می‌دهند.</p></div></aside>
             <?php if ($layoutOptions['warnings']): ?><ul class="fl-layout-warnings"><?php foreach ($layoutOptions['warnings'] as $warning): ?><li><?= fl_e($warning) ?></li><?php endforeach; ?></ul><?php endif; ?>
         <?php else: ?>
             <div class="fl-empty"><i class="fa-solid fa-draw-polygon"></i><strong>هنوز فعالیتی برای چیدمان وجود ندارد</strong><span>ابتدا مسیر عملیات یا خدمات پشتیبان را تعریف کنید تا فعالیت‌ها در این گام شناسایی شوند.</span><a class="fl-button fl-button-primary" href="<?= fl_e(fl_url('project', 'show', ['id' => (int) $project['id'], 'step' => 'routes'])) ?>">رفتن به مسیر عملیات</a></div>

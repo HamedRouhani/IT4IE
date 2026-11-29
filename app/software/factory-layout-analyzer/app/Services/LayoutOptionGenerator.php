@@ -16,10 +16,14 @@ final class LayoutOptionGenerator
      * @param list<array<string,mixed>> $relationships
      * @return array<string,mixed>
      */
-    public function generate(array $areas, array $flows, array $relationships, int $workingDaysPerWeek): array
+    public function generate(array $areas, array $flows, array $relationships, int $workingDaysPerWeek, ?array $siteBoundary = null): array
     {
         $issues = [];
         $warnings = [];
+        $siteLength = is_numeric($siteBoundary['usable_length_m'] ?? null) ? (float) $siteBoundary['usable_length_m'] : 0.0;
+        $siteWidth = is_numeric($siteBoundary['usable_width_m'] ?? null) ? (float) $siteBoundary['usable_width_m'] : 0.0;
+        if ($siteLength <= 0 || $siteWidth <= 0) $siteBoundary = null;
+        else $siteBoundary = ['usable_length_m' => $siteLength, 'usable_width_m' => $siteWidth];
         $byName = [];
         foreach ($areas as $area) {
             $name = trim((string) ($area['name'] ?? ''));
@@ -55,6 +59,12 @@ final class LayoutOptionGenerator
         }
         if (count($byName) > self::MAX_AREAS) {
             $issues[] = 'نسخهٔ مقدماتی حداکثر برای ۱۲ فعالیت گزینه تولید می‌کند؛ فعالیت‌های هم‌کارکرد را با مبنای مستند گروه‌بندی کنید.';
+        }
+        if ($siteBoundary !== null && array_sum(array_column($byName, 'area_m2')) > $siteLength * $siteWidth + self::EPSILON) {
+            $issues[] = 'جمع مساحت خالص فعالیت‌ها از مساحت محدودهٔ قابل‌استفادهٔ سایت بیشتر است؛ برآورد فضا یا ابعاد محدوده را بازبینی کنید.';
+        }
+        if ($siteBoundary === null) {
+            $warnings[] = 'محدودهٔ مستطیلی قابل‌استفادهٔ سایت ثبت نشده است؛ گزینه‌ها صرفاً مفهومی‌اند و امکان‌پذیری مکانی آن‌ها تأیید نمی‌شود.';
         }
         if ($issues) {
             return ['ready' => false, 'issues' => array_values(array_unique($issues)), 'warnings' => [], 'options' => []];
@@ -135,7 +145,7 @@ final class LayoutOptionGenerator
         $options = [];
         $signatures = [];
         foreach ($specs as $spec) {
-            $layout = $this->construct($orders[$spec['key']], $byName, $flowByPair, $relationByPair, $spec['priority']);
+            $layout = $this->construct($orders[$spec['key']], $byName, $flowByPair, $relationByPair, $spec['priority'], $siteBoundary);
             if ($layout === null) continue;
             $signatureParts = [];
             foreach ($layout as $name => $rect) {
@@ -156,8 +166,19 @@ final class LayoutOptionGenerator
                 'envelope_area' => $metrics['envelope_area'],
                 'adjacent' => $metrics['adjacent'],
                 'x_violations' => $metrics['x_violations'],
-                'feasible' => $metrics['x_violations'] === 0,
+                'boundary_fit' => $siteBoundary !== null,
+                'feasible' => $metrics['x_violations'] === 0 && $siteBoundary !== null,
                 'pareto_rank' => null,
+            ];
+        }
+
+        if (!$options) {
+            return [
+                'ready' => false,
+                'issues' => ['هیچ‌یک از ترتیب‌های مقدماتی در محدودهٔ مستطیلی ثبت‌شده جا نگرفت؛ ابعاد فضاها یا محدوده را بازبینی کنید.'],
+                'warnings' => array_values(array_unique($warnings)),
+                'options' => [],
+                'boundary_configured' => $siteBoundary !== null,
             ];
         }
 
@@ -181,7 +202,7 @@ final class LayoutOptionGenerator
             $warnings[] = 'جریان مثبت قابل‌استفاده ثبت نشده؛ گزینه‌ها با روابط و هندسه ساخته می‌شوند و معیار فاصلهٔ بار قدرت تفکیک ندارد.';
         }
         $warnings[] = 'برای تبدیل جریان به مبنای هفتگی، روز = روز کاری ثبت‌شده، ماه = ۱۲/۵۲ هفته و سال = ۵۲ هفته فرض شده است.';
-        $warnings[] = 'هر فعالیت به‌شکل مربع با مساحت خالص ثبت‌شده رسم می‌شود؛ شکل واقعی، راهرو، ستون، ورودی، خروجی، حدود ساختمان و قیود ایمنی مدل نشده‌اند.';
+        $warnings[] = 'هر فعالیت به‌شکل مربع با مساحت خالص ثبت‌شده رسم می‌شود؛ مرز مستطیلی کنترل می‌شود اما شکل نامنظم، راهرو، ستون، ورودی، خروجی و قیود ایمنی هنوز مدل نشده‌اند.';
         $warnings[] = 'گزینه‌ها هنگام مشاهده از داده‌های جاری ساخته می‌شوند و نسخهٔ ذخیره‌شده یا قابل‌ویرایش ندارند.';
 
         return [
@@ -194,11 +215,13 @@ final class LayoutOptionGenerator
             'rated_pair_count' => $ratedPairCount,
             'possible_pair_count' => $possiblePairCount,
             'relationship_counts' => $relationshipCounts,
+            'boundary_configured' => $siteBoundary !== null,
+            'site_boundary' => $siteBoundary,
         ];
     }
 
     /** @return array<string,array{name:string,area_m2:float,width:float,height:float,x:float,y:float}>|null */
-    private function construct(array $order, array $areas, array $flows, array $relationships, string $priority): ?array
+    private function construct(array $order, array $areas, array $flows, array $relationships, string $priority, ?array $siteBoundary): ?array
     {
         $layout = [];
         foreach ($order as $name) {
@@ -206,6 +229,7 @@ final class LayoutOptionGenerator
             if (!$layout) {
                 $block['x'] = 0.0;
                 $block['y'] = 0.0;
+                if (!$this->withinBoundary($block, $siteBoundary)) return null;
                 $layout[$name] = $block;
                 continue;
             }
@@ -227,6 +251,7 @@ final class LayoutOptionGenerator
                     $candidate = $block;
                     $candidate['x'] = $candidateX;
                     $candidate['y'] = $candidateY;
+                    if (!$this->withinBoundary($candidate, $siteBoundary)) continue;
                     if ($this->overlapsAny($candidate, $layout)) continue;
                     $key = round($candidateX, 6) . ':' . round($candidateY, 6);
                     $candidates[$key] = $candidate;
@@ -263,6 +288,15 @@ final class LayoutOptionGenerator
         unset($rect);
         ksort($layout, SORT_STRING);
         return $layout;
+    }
+
+    private function withinBoundary(array $rectangle, ?array $siteBoundary): bool
+    {
+        if ($siteBoundary === null) return true;
+        return $rectangle['x'] >= -self::EPSILON
+            && $rectangle['y'] >= -self::EPSILON
+            && $rectangle['x'] + $rectangle['width'] <= (float) $siteBoundary['usable_length_m'] + self::EPSILON
+            && $rectangle['y'] + $rectangle['height'] <= (float) $siteBoundary['usable_width_m'] + self::EPSILON;
     }
 
     private function compareTuples(array $a, array $b): int

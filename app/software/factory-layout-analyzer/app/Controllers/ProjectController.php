@@ -11,6 +11,7 @@ use App\Software\FactoryLayoutAnalyzer\Models\ProductRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\ProductionAreaSpaceRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\ProjectRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\RouteStepRepository;
+use App\Software\FactoryLayoutAnalyzer\Models\SiteBoundaryRepository;
 use App\Software\FactoryLayoutAnalyzer\Models\SupportServiceRepository;
 use App\Software\FactoryLayoutAnalyzer\Services\LayoutOptionGenerator;
 
@@ -81,6 +82,15 @@ final class ProjectController extends Controller
             fl_flash_set('danger', 'پروژه پیدا نشد یا دسترسی به آن ندارید.');
             $this->redirect(fl_url('project', 'index'));
         }
+        $siteBoundaryRepository = new SiteBoundaryRepository();
+        $siteBoundary = $siteBoundaryRepository->findForUser($userId, $id);
+        $oldSiteBoundaryState = $_SESSION['fl_old_site_boundary'] ?? null;
+        unset($_SESSION['fl_old_site_boundary']);
+        $oldSiteBoundary = is_array($oldSiteBoundaryState)
+            && (int) ($oldSiteBoundaryState['at'] ?? 0) >= time() - 900
+            && is_array($oldSiteBoundaryState['data'] ?? null)
+                ? $oldSiteBoundaryState['data']
+                : [];
         $oldSpaceForm = [];
         $savedSpaceForm = $_SESSION['fl_old_space'] ?? null;
         unset($_SESSION['fl_old_space']);
@@ -157,7 +167,8 @@ final class ProjectController extends Controller
             $layoutAreas,
             $materialFlows,
             $activityRelationships,
-            (int) ($project['working_days_per_week'] ?? 5)
+            (int) ($project['working_days_per_week'] ?? 5),
+            $siteBoundary
         );
         $documentedProductionAreas = count(array_intersect($productionAreas, array_keys($productionSpacesByArea)));
         $orphanedProductionSpaces = array_values(array_filter(
@@ -201,7 +212,7 @@ final class ProjectController extends Controller
         foreach ($products as $product) {
             if (!empty($routeStepsByProduct[(int) $product['id']])) $routedProductCount++;
         }
-        $workflowSteps = ['overview', 'products', 'routes', 'services', 'flows', 'relationships', 'space', 'layouts'];
+        $workflowSteps = ['overview', 'products', 'routes', 'services', 'flows', 'relationships', 'space', 'site', 'layouts'];
         $activeStep = (string) ($_GET['step'] ?? 'overview');
         if (!in_array($activeStep, $workflowSteps, true)) {
             $activeStep = 'overview';
@@ -223,6 +234,8 @@ final class ProjectController extends Controller
             'productionAreas' => $productionAreas,
             'oldSpaceForm' => $oldSpaceForm,
             'productionSpacesByArea' => $productionSpacesByArea,
+            'siteBoundary' => $siteBoundary,
+            'oldSiteBoundary' => $oldSiteBoundary,
             'orphanedProductionSpaces' => $orphanedProductionSpaces,
             'productionSpaceSummary' => [
                 'documentedCount' => $documentedProductionAreas,
@@ -256,6 +269,7 @@ final class ProjectController extends Controller
                     && (int) $project['shifts_per_day'] > 0
                     && (float) $project['hours_per_shift'] > 0
                     && (int) $project['working_days_per_week'] > 0,
+                'siteBoundaryConfigured' => $siteBoundary !== null,
             ],
             'periodLabel' => self::PERIODS[$project['planning_period']] ?? 'نامشخص',
             'flash' => fl_flash_get(),
@@ -272,6 +286,56 @@ final class ProjectController extends Controller
             $this->redirect(fl_url('project', 'index'));
         }
         $this->renderForm($project);
+    }
+
+    public function saveSiteBoundary(int $id): void
+    {
+        $userId = $this->userId();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'site']));
+        }
+        if (function_exists('it4ie_require_csrf')) it4ie_require_csrf();
+        foreach (['usable_length_m', 'usable_width_m', 'evidence', 'notes'] as $field) {
+            if (isset($_POST[$field]) && !is_scalar($_POST[$field])) {
+                fl_flash_set('danger', 'ساختار یکی از ورودی‌های محدوده معتبر نیست.');
+                $_SESSION['fl_old_site_boundary'] = ['at' => time(), 'data' => $this->siteBoundaryOldInput()];
+                $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'site']));
+            }
+        }
+
+        try {
+            $project = (new ProjectRepository())->findForUser($userId, $id);
+            if (!$project) throw new \InvalidArgumentException('پروژه پیدا نشد یا دسترسی به آن ندارید.');
+            $length = $this->decimal('usable_length_m', 0.1, 100000, 'طول محدودهٔ قابل‌استفاده');
+            $width = $this->decimal('usable_width_m', 0.1, 100000, 'عرض محدودهٔ قابل‌استفاده');
+            $evidence = $this->text('evidence', 500);
+            $notes = $this->text('notes', 5000, false);
+            (new SiteBoundaryRepository())->save($id, [
+                'usable_length_m' => $length,
+                'usable_width_m' => $width,
+                'evidence' => $evidence,
+                'notes' => $notes,
+            ]);
+            fl_flash_set('success', 'محدودهٔ قابل‌استفادهٔ سایت ذخیره شد. گزینه‌های چیدمان اکنون با این مرز کنترل می‌شوند.');
+        } catch (\InvalidArgumentException $e) {
+            fl_flash_set('danger', $e->getMessage());
+            $_SESSION['fl_old_site_boundary'] = ['at' => time(), 'data' => $this->siteBoundaryOldInput()];
+        } catch (\Throwable $e) {
+            error_log('Factory Layout site boundary save failed: ' . $e->getMessage());
+            fl_flash_set('danger', 'ذخیرهٔ محدوده انجام نشد؛ ورودی‌ها را بازبینی و دوباره تلاش کنید.');
+            $_SESSION['fl_old_site_boundary'] = ['at' => time(), 'data' => $this->siteBoundaryOldInput()];
+        }
+        $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'site']));
+    }
+
+    /** @return array{usable_length_m:string,usable_width_m:string,evidence:string,notes:string} */
+    private function siteBoundaryOldInput(): array
+    {
+        $values = [];
+        foreach (['usable_length_m', 'usable_width_m', 'evidence', 'notes'] as $field) {
+            $values[$field] = is_scalar($_POST[$field] ?? null) ? trim((string) $_POST[$field]) : '';
+        }
+        return $values;
     }
 
     public function update(int $id): void
