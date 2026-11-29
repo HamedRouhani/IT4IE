@@ -18,6 +18,14 @@ final class ProjectController extends Controller
 {
     private const PERIODS = ['day' => 'روز', 'week' => 'هفته', 'month' => 'ماه', 'year' => 'سال'];
     private const STATUSES = ['draft' => 'پیش‌نویس', 'active' => 'در حال انجام', 'completed' => 'تکمیل‌شده', 'archived' => 'بایگانی‌شده'];
+    private const PLANNING_CASES = [
+        'unspecified' => 'تعیین نشده',
+        'greenfield' => 'احداث کارخانهٔ جدید',
+        'expansion' => 'توسعهٔ ظرفیت یا سایت',
+        'reconfiguration' => 'بازآرایی خطوط یا چیدمان',
+        'relocation' => 'انتقال کارخانه یا خط',
+        'decommissioning' => 'تعطیلی یا جمع‌آوری',
+    ];
 
     public function index(): void
     {
@@ -29,6 +37,7 @@ final class ProjectController extends Controller
             'softwareName' => 'Factory Layout Analyzer',
             'projects' => $repository->listForUser($userId),
             'statuses' => self::STATUSES,
+            'planningCases' => self::PLANNING_CASES,
             'stats' => $repository->stats($userId),
             'flash' => fl_flash_get(),
             'csrfField' => $this->csrfField(),
@@ -228,6 +237,11 @@ final class ProjectController extends Controller
                 'documentedTotalM2' => $serviceAreaTotal,
             ],
             'slpReadiness' => [
+                'baselineConfigured' => ($project['planning_case'] ?? 'unspecified') !== 'unspecified'
+                    && (int) ($project['planning_horizon_years'] ?? 0) >= 1
+                    && trim((string) ($project['decision_objective'] ?? '')) !== ''
+                    && trim((string) ($project['scope_description'] ?? '')) !== '',
+                'planningCaseLabel' => self::PLANNING_CASES[$project['planning_case'] ?? 'unspecified'] ?? 'نامشخص',
                 'products' => count($products),
                 'routedProducts' => $routedProductCount,
                 'flows' => count($materialFlows),
@@ -315,6 +329,7 @@ final class ProjectController extends Controller
             'old' => $old,
             'periods' => self::PERIODS,
             'statuses' => self::STATUSES,
+            'planningCases' => self::PLANNING_CASES,
             'flash' => fl_flash_get(),
             'csrfField' => $this->csrfField(),
         ], 'factory-layout-analyzer');
@@ -336,13 +351,32 @@ final class ProjectController extends Controller
         $shifts = $this->integer('shifts_per_day', 1, 4, 'تعداد شیفت روزانه');
         $hours = $this->decimal('hours_per_shift', 0.25, 24, 'ساعت هر شیفت');
         $days = $this->integer('working_days_per_week', 1, 7, 'روز کاری در هفته');
+        $planningCase = (string) ($_POST['planning_case'] ?? '');
+        if (!isset(self::PLANNING_CASES[$planningCase]) || $planningCase === 'unspecified') {
+            throw new \InvalidArgumentException('نوع سناریوی طرح‌ریزی کارخانه را مشخص کنید.');
+        }
+        $planningHorizon = $this->integer('planning_horizon_years', 1, 50, 'افق طرح‌ریزی');
+        $decisionObjective = $this->text('decision_objective', 1000, false);
+        if ($decisionObjective === '') {
+            throw new \InvalidArgumentException('هدف تصمیم‌گیری پروژه را مشخص کنید.');
+        }
+        $scopeDescription = $this->text('scope_description', 5000, false);
+        if ($scopeDescription === '') {
+            throw new \InvalidArgumentException('دامنهٔ مطالعه و واحدهای داخل آن را مشخص کنید.');
+        }
 
         return [
             'title' => $title,
             'facility_name' => $this->text('facility_name', 180, false),
             'industry' => $this->text('industry', 120, false),
             'site_location' => $this->text('site_location', 180, false),
-            'scope_description' => $this->text('scope_description', 5000, false),
+            'scope_description' => $scopeDescription,
+            'planning_case' => $planningCase,
+            'planning_horizon_years' => $planningHorizon,
+            'decision_objective' => $decisionObjective,
+            'planning_assumptions' => $this->text('planning_assumptions', 5000, false),
+            'hard_constraints' => $this->text('hard_constraints', 5000, false),
+            'baseline_sources' => $this->text('baseline_sources', 5000, false),
             'planning_period' => $period,
             'status' => $status,
             'shifts_per_day' => $shifts,

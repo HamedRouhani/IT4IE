@@ -21,7 +21,7 @@ final class ProjectRepository
     public function listForUser(int $userId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT id, project_code, title, facility_name, industry, planning_period,
+            'SELECT id, project_code, title, facility_name, industry, planning_case, planning_horizon_years, planning_period,
                     shifts_per_day, hours_per_shift, working_days_per_week, status, created_at, updated_at
              FROM SLP_projects WHERE user_id = ? ORDER BY updated_at DESC, id DESC'
         );
@@ -58,12 +58,15 @@ final class ProjectRepository
             $stmt = $this->db->prepare(
                 'INSERT INTO SLP_projects
                     (user_id, title, facility_name, industry, site_location, scope_description,
+                     planning_case, planning_horizon_years, decision_objective, planning_assumptions, hard_constraints, baseline_sources,
                      planning_period, shifts_per_day, hours_per_shift, working_days_per_week, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'draft\')'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'draft\')'
             );
             $stmt->execute([
                 $userId, $data['title'], $data['facility_name'], $data['industry'],
-                $data['site_location'], $data['scope_description'], $data['planning_period'],
+                $data['site_location'], $data['scope_description'], $data['planning_case'],
+                $data['planning_horizon_years'], $data['decision_objective'], $data['planning_assumptions'],
+                $data['hard_constraints'], $data['baseline_sources'], $data['planning_period'],
                 $data['shifts_per_day'], $data['hours_per_shift'], $data['working_days_per_week'],
             ]);
 
@@ -85,12 +88,16 @@ final class ProjectRepository
         $stmt = $this->db->prepare(
             'UPDATE SLP_projects
              SET title = ?, facility_name = ?, industry = ?, site_location = ?, scope_description = ?,
-                 planning_period = ?, shifts_per_day = ?, hours_per_shift = ?, working_days_per_week = ?, status = ?
+                 planning_case = ?, planning_horizon_years = ?, decision_objective = ?, planning_assumptions = ?,
+                 hard_constraints = ?, baseline_sources = ?, planning_period = ?, shifts_per_day = ?,
+                 hours_per_shift = ?, working_days_per_week = ?, status = ?
              WHERE user_id = ? AND id = ?'
         );
         $stmt->execute([
             $data['title'], $data['facility_name'], $data['industry'], $data['site_location'],
-            $data['scope_description'], $data['planning_period'], $data['shifts_per_day'],
+            $data['scope_description'], $data['planning_case'], $data['planning_horizon_years'],
+            $data['decision_objective'], $data['planning_assumptions'], $data['hard_constraints'],
+            $data['baseline_sources'], $data['planning_period'], $data['shifts_per_day'],
             $data['hours_per_shift'], $data['working_days_per_week'], $data['status'], $userId, $projectId,
         ]);
         if ($stmt->rowCount() < 1 && !$this->findForUser($userId, $projectId)) {

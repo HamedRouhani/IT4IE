@@ -69,6 +69,7 @@
     </section>
     <?php
     $slpReadinessItems = [
+        ['code' => 'BASE', 'label' => 'خط مبنای تصمیم', 'value' => $slpReadiness['planningCaseLabel'] . ' · افق ' . ($project['planning_horizon_years'] ?: '—') . ' سال', 'ready' => $slpReadiness['baselineConfigured']],
         ['code' => 'P–Q', 'label' => 'محصول و مقدار تولید', 'value' => $slpReadiness['products'] . ' محصول ثبت‌شده', 'ready' => $slpReadiness['products'] > 0],
         ['code' => 'R', 'label' => 'مسیر عملیات', 'value' => $slpReadiness['routedProducts'] . ' از ' . $slpReadiness['products'] . ' محصول دارای مسیر', 'ready' => $slpReadiness['products'] > 0 && $slpReadiness['routedProducts'] === $slpReadiness['products']],
         ['code' => 'From-To', 'label' => 'جریان‌های جهت‌دار مواد', 'value' => $slpReadiness['flows'] . ' مسیر دارای داده', 'ready' => $slpReadiness['flows'] > 0],
@@ -79,7 +80,7 @@
     ];
     ?>
     <section class="fl-card fl-readiness" aria-labelledby="slp-readiness-title">
-        <div class="fl-card-head"><div><span class="fl-eyebrow">SLP · کنترل ورودی‌ها</span><h2 id="slp-readiness-title">آمادگی داده‌های پروژه</h2></div><span class="fl-readiness-count"><?= count(array_filter($slpReadinessItems, static fn(array $item): bool => $item['ready'])) ?> از <?= count($slpReadinessItems) ?></span></div>
+        <div class="fl-card-head"><div><span class="fl-eyebrow">مبنای پروژه و SLP · کنترل ورودی‌ها</span><h2 id="slp-readiness-title">آمادگی داده‌های پروژه</h2></div><span class="fl-readiness-count"><?= count(array_filter($slpReadinessItems, static fn(array $item): bool => $item['ready'])) ?> از <?= count($slpReadinessItems) ?></span></div>
         <p class="fl-section-intro">این مرور، فقط وضعیت ثبت داده‌ها را نشان می‌دهد؛ کامل‌بودن فهرست خدمات را با مناسب‌بودن آن برای طرح نهایی اشتباه نگیرید.</p>
         <ul class="fl-readiness-list">
             <?php foreach ($slpReadinessItems as $item): ?>
@@ -94,10 +95,16 @@
             <div><dt>کارخانه یا سایت</dt><dd><?= fl_e($project['facility_name'] ?: 'ثبت نشده') ?></dd></div>
             <div><dt>صنعت</dt><dd><?= fl_e($project['industry'] ?: 'ثبت نشده') ?></dd></div>
             <div><dt>موقعیت</dt><dd><?= fl_e($project['site_location'] ?: 'ثبت نشده') ?></dd></div>
+            <div><dt>نوع سناریو</dt><dd><?= fl_e($slpReadiness['planningCaseLabel']) ?></dd></div>
+            <div><dt>افق طرح‌ریزی</dt><dd><?= $project['planning_horizon_years'] ? (int) $project['planning_horizon_years'] . ' سال' : 'ثبت نشده' ?></dd></div>
             <div><dt>دورهٔ ثبت مقدار تولید</dt><dd><?= fl_e($periodLabel) ?></dd></div>
             <div><dt>برنامهٔ شیفت</dt><dd><?= (int) $project['shifts_per_day'] ?> شیفت × <?= fl_e($project['hours_per_shift']) ?> ساعت</dd></div>
             <div><dt>روز کاری</dt><dd><?= (int) $project['working_days_per_week'] ?> روز در هفته</dd></div>
-            <div class="fl-detail-wide"><dt>دامنه و هدف</dt><dd><?= nl2br(fl_e($project['scope_description'] ?: 'هنوز توضیحی ثبت نشده است.')) ?></dd></div>
+            <div class="fl-detail-wide"><dt>هدف تصمیم‌گیری</dt><dd><?= nl2br(fl_e($project['decision_objective'] ?: 'ثبت نشده است.')) ?></dd></div>
+            <div class="fl-detail-wide"><dt>دامنهٔ مطالعه</dt><dd><?= nl2br(fl_e($project['scope_description'] ?: 'هنوز توضیحی ثبت نشده است.')) ?></dd></div>
+            <div class="fl-detail-wide"><dt>مفروضات برنامه‌ریزی</dt><dd><?= nl2br(fl_e($project['planning_assumptions'] ?: 'ثبت نشده است.')) ?></dd></div>
+            <div class="fl-detail-wide"><dt>قیود قطعی شناخته‌شده</dt><dd><?= nl2br(fl_e($project['hard_constraints'] ?: 'ثبت نشده است.')) ?></dd></div>
+            <div class="fl-detail-wide"><dt>منابع و مبنای اطلاعات</dt><dd><?= nl2br(fl_e($project['baseline_sources'] ?: 'ثبت نشده است.')) ?></dd></div>
         </dl>
     </section>
     <?php endif; ?>

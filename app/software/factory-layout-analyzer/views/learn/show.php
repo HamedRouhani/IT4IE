@@ -7,7 +7,7 @@
     <div class="fl-lesson-layout">
         <aside class="fl-card fl-toc"><strong>در این درس</strong><ol>
             <?php foreach ($lesson['sections'] as $i => $section): ?><li><a href="#section-<?= $i + 1 ?>"><?= fl_e($section['h']) ?></a></li><?php endforeach; ?>
-            <li><a href="#formulas">فرمول‌ها</a></li><li><a href="#example">مثال حل‌شده</a></li><li><a href="#practice">تمرین</a></li>
+            <?php if (!empty($lesson['formulas'])): ?><li><a href="#formulas">فرمول‌ها</a></li><?php endif; ?><li><a href="#example">مثال حل‌شده</a></li><li><a href="#practice">تمرین</a></li>
         </ol></aside>
 
         <div class="fl-lesson-content">
@@ -18,9 +18,9 @@
                 </section>
             <?php endforeach; ?>
 
-            <section class="fl-card" id="formulas"><span class="fl-eyebrow">مرجع فرمول</span><h2>فرمول‌ها و تعریف نمادها</h2><div class="fl-formulas">
+            <?php if (!empty($lesson['formulas'])): ?><section class="fl-card" id="formulas"><span class="fl-eyebrow">مرجع فرمول</span><h2>فرمول‌ها و تعریف نمادها</h2><div class="fl-formulas">
                 <?php foreach ($lesson['formulas'] as $formula): ?><article><strong><?= fl_e($formula['name']) ?></strong><code dir="ltr"><?= fl_e($formula['expr']) ?></code><small><?= fl_e($formula['note']) ?></small></article><?php endforeach; ?>
-            </div></section>
+            </div></section><?php endif; ?>
 
             <section class="fl-card" id="example"><span class="fl-eyebrow">گام‌به‌گام</span><h2><?= fl_e($lesson['example']['title']) ?></h2>
                 <div class="fl-given"><strong>داده‌ها و فرض‌ها</strong><ul><?php foreach ($lesson['example']['given'] as $given): ?><li><?= fl_e($given) ?></li><?php endforeach; ?></ul></div>
