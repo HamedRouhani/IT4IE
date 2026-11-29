@@ -233,6 +233,11 @@ body.software-mode[data-module="factory-layout-analyzer"] .software-nav a.active
 .fl-report-facts dd { margin: 3px 0 0; color: #172554; font-size: .86rem; font-weight: 700; overflow-wrap: anywhere; }
 .fl-report-formulas { margin: 0; padding-right: 22px; }
 .fl-report-formulas strong { color: #172554; }
+.fl-report-compare-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; margin-top: 14px; padding: 14px; border: 1px solid #dbe4f0; border-radius: 10px; background: #f8fafc; }
+.fl-report-compare-controls label { display: grid; gap: 5px; color: #334155; font-size: .84rem; font-weight: 700; }
+.fl-report-compare-controls select { width: 100%; min-height: 42px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 7px; color: #172554; background: #fff; }
+.fl-report-compare-controls > span { color: #64748b; font-size: .8rem; }
+.fl-report-compare-result { padding: 12px; border: 1px solid #dbe4f0; border-radius: 10px; background: #fff; }
 body.fl-layout-report-mode .fl-page { max-width: none; }
 @media print {
     @page { size: A4; margin: 12mm; }
@@ -241,6 +246,10 @@ body.fl-layout-report-mode .fl-page { max-width: none; }
     body.fl-layout-report-mode .fl-analysis-report * { visibility: visible !important; }
     body.fl-layout-report-mode .fl-analysis-report { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
     body.fl-layout-report-mode .fl-analysis-report-actions { display: none !important; }
+    body.fl-layout-report-mode .fl-report-compare-controls { display: none !important; }
+    body.fl-layout-report-mode .fl-report-compare-result[hidden] { display: none !important; }
+    body.fl-layout-report-mode .fl-report-compare-result:not([hidden]) { display: block !important; }
+    body.fl-layout-report-mode .fl-analysis-report .fl-table-wrap { overflow: visible; }
     body.fl-layout-report-mode .fl-report-section { break-inside: auto; }
     body.fl-layout-report-mode .fl-report-section h2 { break-after: avoid; }
     body.fl-layout-report-mode tr { break-inside: avoid; }
@@ -254,6 +263,7 @@ body.fl-layout-report-mode .fl-page { max-width: none; }
     .fl-analysis-report-head { display: block; }
     .fl-analysis-report-actions { margin-top: 12px; }
     .fl-report-facts { grid-template-columns: 1fr; }
+    .fl-report-compare-controls { grid-template-columns: 1fr; }
 }
 .fl-area-caveat { margin: 8px 0 16px; padding: 10px 12px; border-right: 3px solid #f4b942; border-radius: 8px; background: #fffbeb; color: #475569; font-size: .9rem; line-height: 1.8; }
 .fl-relationship-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; margin: 16px 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
