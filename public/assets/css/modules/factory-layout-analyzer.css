@@ -176,6 +176,15 @@ body.software-mode[data-module="factory-layout-analyzer"] .software-nav a.active
 .fl-layout-save-fields textarea { resize: vertical; }
 .fl-layout-save-fields input:focus, .fl-layout-save-fields textarea:focus { border-color: var(--fl-primary, #1d4ed8); outline: 3px solid rgba(29, 78, 216, .14); }
 .fl-layout-save-form .fl-form-actions { padding-top: 12px; }
+.fl-layout-compare-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid #dbeafe; border-radius: 10px; background: #eff6ff; }
+.fl-layout-compare-tools p { flex: 1 1 240px; margin: 0; color: #334155; }
+.fl-layout-compare-tools > span { color: #475569; font-size: .86rem; }
+.fl-layout-compare-choice { display: inline-flex; align-items: center; gap: 6px; color: #334155; white-space: nowrap; }
+.fl-layout-compare-choice input { width: 18px; height: 18px; accent-color: var(--fl-primary, #1d4ed8); }
+.fl-layout-compare-result { margin-top: 16px; padding: 16px; border: 1px solid #dbe4f0; border-radius: 12px; background: #fff; }
+.fl-layout-compare-result h3 { margin: 0 0 10px; color: #172554; font-size: 1rem; }
+.fl-layout-compare-result .fl-table-wrap { margin-top: 12px; }
+.fl-layout-compare-result td, .fl-layout-compare-result th { min-width: 115px; }
 .fl-layout-revision-open { margin-top: 12px; }
 .fl-layout-revision-dialog { box-sizing: border-box; width: min(760px, calc(100% - 28px)); max-width: 760px; max-height: calc(100% - 28px); padding: 0; overflow: auto; border: 1px solid #dbe4f0; border-radius: 16px; color: #172554; background: #fff; box-shadow: 0 24px 70px rgba(15, 23, 42, .28); }
 .fl-layout-revision-dialog::backdrop { background: rgba(15, 23, 42, .58); backdrop-filter: blur(2px); }

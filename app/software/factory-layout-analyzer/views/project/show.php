@@ -510,10 +510,10 @@
         <section class="fl-card fl-saved-layouts" aria-labelledby="fl-saved-layouts-title">
             <div class="fl-card-head"><div><span class="fl-eyebrow">نسخه‌های ثبت‌شده</span><h2 id="fl-saved-layouts-title">سابقهٔ گزینه‌های قابل‌مقایسه</h2></div><span class="fl-readiness-count"><?= count($savedLayoutOptions) ?> نسخه</span></div>
             <p class="fl-section-intro">هر نسخه، هندسه، معیارهای محاسبه‌شده، مرز و موانع زمان ذخیره را نگه می‌دارد. تغییر داده‌های ورودی، نسخهٔ قبلی را بازنویسی نمی‌کند.</p>
-            <?php if ($savedLayoutOptions): ?><div class="fl-table-wrap"><table class="fl-table"><thead><tr><th>نام نسخه</th><th>روش / وضعیت مبنا</th><th>فاصلهٔ بار</th><th>همجواری A/E/I</th><th>تاریخ ذخیره</th><th>عملیات</th></tr></thead><tbody>
+            <?php if ($savedLayoutOptions): ?><div class="fl-layout-compare-tools"><p>برای مقایسه، دو نسخه با مبنای ورودی یکسان انتخاب کنید.</p><button class="fl-button fl-button-primary" id="fl-layout-compare-button-<?= (int) $project['id'] ?>" type="button" disabled>مقایسهٔ دو نسخه</button><span id="fl-layout-compare-status-<?= (int) $project['id'] ?>" role="status" aria-live="polite">۰ از ۲ نسخه انتخاب شده</span></div><div class="fl-table-wrap"><table class="fl-table"><thead><tr><th>مقایسه</th><th>نام نسخه</th><th>روش / وضعیت مبنا</th><th>فاصلهٔ بار</th><th>همجواری A/E/I</th><th>تاریخ ذخیره</th><th>عملیات</th></tr></thead><tbody>
                 <?php foreach ($savedLayoutOptions as $savedOption): $snapshot = is_array($savedOption['snapshot'] ?? null) ? $savedOption['snapshot'] : []; $savedMetrics = is_array($snapshot['option'] ?? null) ? $snapshot['option'] : []; $snapshotCurrent = isset($snapshot['input_fingerprint']) && hash_equals($currentLayoutFingerprint, (string) $snapshot['input_fingerprint']); $editingThisSnapshot = (int) ($oldLayoutRevision['source_id'] ?? 0) === (int) $savedOption['id']; $revisionDialogId = 'fl-layout-revision-' . (int) $savedOption['id']; ?>
-                    <tr><td><strong><?= fl_e($savedOption['name']) ?></strong><?php if (!empty($savedOption['notes'])): ?><small><?= fl_e($savedOption['notes']) ?></small><?php endif; ?></td><td><?= fl_e($savedOption['option_label']) ?><small><?= $snapshotCurrent ? 'منطبق با ورودی‌های فعلی' : 'مبنای ورودی تغییر کرده؛ نسخهٔ تاریخی' ?></small></td><td><?= isset($savedMetrics['flow_distance']) ? fl_e(number_format((float) $savedMetrics['flow_distance'], 2)) . ' بار‌ـ‌متر/هفته' : '—' ?></td><td><?php if (isset($savedMetrics['adjacent']) && is_array($savedMetrics['adjacent'])): ?><?= (int) ($savedMetrics['adjacent']['A'] ?? 0) ?> / <?= (int) ($savedMetrics['adjacent']['E'] ?? 0) ?> / <?= (int) ($savedMetrics['adjacent']['I'] ?? 0) ?><?php else: ?>—<?php endif; ?></td><td><?= fl_e($savedOption['created_at']) ?></td><td><form method="post" action="<?= fl_e(fl_url('project', 'deleteLayoutOption', ['id' => (int) $savedOption['id']])) ?>" onsubmit="return confirm('این نسخهٔ ذخیره‌شده حذف شود؟');"><?= $csrfField ?><button class="fl-button fl-button-danger" type="submit">حذف</button></form></td></tr>
-                    <?php if (!empty($savedMetrics['rectangles']) && is_array($savedMetrics['rectangles'])): ?><tr><td colspan="6"><details <?= $editingThisSnapshot ? 'open' : '' ?>><summary>مشاهدهٔ مختصات و ساخت بازنگری</summary><ul><?php foreach ($savedMetrics['rectangles'] as $savedArea => $savedRect): ?><li><?= fl_e($savedArea) ?>: x=<?= fl_e(number_format((float) ($savedRect['x'] ?? 0), 4)) ?>، y=<?= fl_e(number_format((float) ($savedRect['y'] ?? 0), 4)) ?>، <?= fl_e(number_format((float) ($savedRect['width'] ?? 0), 2)) ?> × <?= fl_e(number_format((float) ($savedRect['height'] ?? 0), 2)) ?> متر</li><?php endforeach; ?></ul>
+                    <tr><td><label class="fl-layout-compare-choice"><input class="fl-layout-compare-input" type="checkbox" value="<?= (int) $savedOption['id'] ?>" data-name="<?= fl_e((string) $savedOption['name']) ?>" data-parent="<?= isset($snapshot['parent_option_id']) ? (int) $snapshot['parent_option_id'] : '' ?>" data-fingerprint="<?= fl_e((string) ($snapshot['input_fingerprint'] ?? '')) ?>" data-flow="<?= isset($savedMetrics['flow_distance']) ? fl_e(sprintf('%.8F', (float) $savedMetrics['flow_distance'])) : '' ?>" data-envelope="<?= isset($savedMetrics['envelope_area']) ? fl_e(sprintf('%.8F', (float) $savedMetrics['envelope_area'])) : '' ?>" data-a="<?= isset($savedMetrics['adjacent']['A']) ? (int) $savedMetrics['adjacent']['A'] : '' ?>" data-e="<?= isset($savedMetrics['adjacent']['E']) ? (int) $savedMetrics['adjacent']['E'] : '' ?>" data-i="<?= isset($savedMetrics['adjacent']['I']) ? (int) $savedMetrics['adjacent']['I'] : '' ?>" data-x="<?= isset($savedMetrics['x_violations']) ? (int) $savedMetrics['x_violations'] : '' ?>" <?= empty($snapshot['input_fingerprint']) ? 'disabled title="این نسخه اثر انگشت ورودی ندارد و قابل مقایسه نیست"' : '' ?>><span>انتخاب</span></label></td><td><strong><?= fl_e($savedOption['name']) ?></strong><?php if (!empty($savedOption['notes'])): ?><small><?= fl_e($savedOption['notes']) ?></small><?php endif; ?></td><td><?= fl_e($savedOption['option_label']) ?><small><?= $snapshotCurrent ? 'منطبق با ورودی‌های فعلی' : 'مبنای ورودی تغییر کرده؛ نسخهٔ تاریخی' ?></small></td><td><?= isset($savedMetrics['flow_distance']) ? fl_e(number_format((float) $savedMetrics['flow_distance'], 2)) . ' بار‌ـ‌متر/هفته' : '—' ?></td><td><?php if (isset($savedMetrics['adjacent']) && is_array($savedMetrics['adjacent'])): ?><?= (int) ($savedMetrics['adjacent']['A'] ?? 0) ?> / <?= (int) ($savedMetrics['adjacent']['E'] ?? 0) ?> / <?= (int) ($savedMetrics['adjacent']['I'] ?? 0) ?><?php else: ?>—<?php endif; ?></td><td><?= fl_e($savedOption['created_at']) ?></td><td><form method="post" action="<?= fl_e(fl_url('project', 'deleteLayoutOption', ['id' => (int) $savedOption['id']])) ?>" onsubmit="return confirm('این نسخهٔ ذخیره‌شده حذف شود؟');"><?= $csrfField ?><button class="fl-button fl-button-danger" type="submit">حذف</button></form></td></tr>
+                    <?php if (!empty($savedMetrics['rectangles']) && is_array($savedMetrics['rectangles'])): ?><tr><td colspan="7"><details <?= $editingThisSnapshot ? 'open' : '' ?>><summary>مشاهدهٔ مختصات و ساخت بازنگری</summary><ul><?php foreach ($savedMetrics['rectangles'] as $savedArea => $savedRect): ?><li><?= fl_e($savedArea) ?>: x=<?= fl_e(number_format((float) ($savedRect['x'] ?? 0), 4)) ?>، y=<?= fl_e(number_format((float) ($savedRect['y'] ?? 0), 4)) ?>، <?= fl_e(number_format((float) ($savedRect['width'] ?? 0), 2)) ?> × <?= fl_e(number_format((float) ($savedRect['height'] ?? 0), 2)) ?> متر</li><?php endforeach; ?></ul>
                         <?php if (isset($snapshot['parent_option_id'])): ?><p class="fl-inline-note">بازنگری از نسخهٔ #<?= (int) $snapshot['parent_option_id'] ?> · <?= fl_e((string) ($snapshot['revision_note'] ?? '')) ?></p><?php endif; ?>
                         <?php if ($snapshotCurrent): ?><button class="fl-button fl-button-ghost fl-layout-revision-open" type="button" aria-haspopup="dialog" aria-controls="<?= fl_e($revisionDialogId) ?>" onclick="document.getElementById('<?= fl_e($revisionDialogId) ?>').showModal()">بازنگری این چیدمان</button><dialog class="fl-layout-revision-dialog" id="<?= fl_e($revisionDialogId) ?>" aria-labelledby="<?= fl_e($revisionDialogId) ?>-title"><div class="fl-layout-revision-card"><div class="fl-layout-revision-head"><div><span class="fl-eyebrow">نسخهٔ تازه</span><h3 id="<?= fl_e($revisionDialogId) ?>-title">بازنگری مختصات چیدمان</h3></div><button class="fl-button fl-button-ghost" type="button" onclick="document.getElementById('<?= fl_e($revisionDialogId) ?>').close()" aria-label="بستن پنجره">بستن</button></div><form class="fl-form fl-layout-revision-form" method="post" action="<?= fl_e(fl_url('project', 'createLayoutRevision', ['id' => (int) $project['id']])) ?>">
                             <?= $csrfField ?><input type="hidden" name="source_id" value="<?= (int) $savedOption['id'] ?>">
@@ -529,7 +529,75 @@
                         </form></div></dialog><?php if ($editingThisSnapshot): ?><script>document.getElementById('<?= fl_e($revisionDialogId) ?>').showModal();</script><?php endif; ?><?php else: ?><p class="fl-inline-note">ورودی‌های پروژه تغییر کرده‌اند؛ این نسخه فقط سابقه است. از گزینه‌های تولیدشدهٔ فعلی یک نسخهٔ تازه بسازید.</p><?php endif; ?>
                     </details></td></tr><?php endif; ?>
                 <?php endforeach; ?>
-            </tbody></table></div><?php else: ?><div class="fl-empty"><strong>هنوز نسخه‌ای ذخیره نشده است</strong><span>از میان گزینه‌های دارای مرز و بدون تعارض X، موردی را برای مقایسه و بازبینی ثبت کنید.</span></div><?php endif; ?>
+            </tbody></table></div><section class="fl-layout-compare-result" id="fl-layout-compare-result-<?= (int) $project['id'] ?>" aria-live="polite" hidden></section><script>
+                (() => {
+                    const projectId = <?= (int) $project['id'] ?>;
+                    const root = document.querySelector('.fl-saved-layouts');
+                    const choices = [...root.querySelectorAll('.fl-layout-compare-input')];
+                    const button = document.getElementById(`fl-layout-compare-button-${projectId}`);
+                    const status = document.getElementById(`fl-layout-compare-status-${projectId}`);
+                    const result = document.getElementById(`fl-layout-compare-result-${projectId}`);
+                    const selected = () => choices.filter((choice) => choice.checked);
+                    const sync = () => {
+                        const picked = selected();
+                        const sameBaseline = picked.length === 2 && picked[0].dataset.fingerprint === picked[1].dataset.fingerprint;
+                        button.disabled = picked.length !== 2 || !sameBaseline;
+                        status.textContent = picked.length === 2 && !sameBaseline
+                            ? 'این دو نسخه مبنای ورودی متفاوت دارند؛ دو نسخه با مبنای یکسان انتخاب کنید.'
+                            : `${picked.length} از ۲ نسخه انتخاب شده`;
+                        if (!sameBaseline) result.hidden = true;
+                    };
+                    choices.forEach((choice) => choice.addEventListener('change', () => {
+                        if (choice.checked && selected().length > 2) {
+                            choice.checked = false;
+                            sync();
+                            status.textContent = 'برای هر مقایسه فقط دو نسخه انتخاب کنید.';
+                            return;
+                        }
+                        sync();
+                    }));
+                    button.addEventListener('click', () => {
+                        const [first, second] = selected();
+                        if (!first || !second || first.dataset.fingerprint !== second.dataset.fingerprint) return;
+                        const metrics = [
+                            ['flow', 'فاصلهٔ بار هفتگی', 'بار‌ـ‌متر/هفته', true],
+                            ['envelope', 'مساحت قاب مستطیلی', 'مترمربع', true],
+                            ['a', 'همجواری A', 'رابطه', false],
+                            ['e', 'همجواری E', 'رابطه', false],
+                            ['i', 'همجواری I', 'رابطه', false],
+                            ['x', 'تعارض X', 'رابطه', true],
+                        ];
+                        const number = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
+                        const table = document.createElement('table');
+                        table.className = 'fl-table';
+                        const head = document.createElement('thead');
+                        const headRow = document.createElement('tr');
+                        ['معیار', first.dataset.name, second.dataset.name, 'اختلاف نسخهٔ دوم منهای اول', 'برداشت برای این معیار'].forEach((label) => {
+                            const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell);
+                        });
+                        head.append(headRow); table.append(head);
+                        const body = document.createElement('tbody');
+                        metrics.forEach(([key, label, unit, lowerIsBetter]) => {
+                            const a = Number(first.dataset[key]); const b = Number(second.dataset[key]);
+                            if (first.dataset[key] === '' || second.dataset[key] === '' || !Number.isFinite(a) || !Number.isFinite(b)) return;
+                            const delta = b - a;
+                            const favored = Math.abs(delta) < 1e-8 ? 'برابر' : ((lowerIsBetter ? delta < 0 : delta > 0) ? 'نسخهٔ دوم' : 'نسخهٔ اول');
+                            const row = document.createElement('tr');
+                            [label, `${number.format(a)} ${unit}`, `${number.format(b)} ${unit}`, `${delta > 0 ? '+' : ''}${number.format(delta)} ${unit}`, favored].forEach((value) => {
+                                const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+                            });
+                            body.append(row);
+                        });
+                        table.append(body);
+                        const heading = document.createElement('h3'); heading.textContent = `مقایسه: ${first.dataset.name}${first.dataset.parent ? ` (بازنگری از #${first.dataset.parent})` : ''} ↔ ${second.dataset.name}${second.dataset.parent ? ` (بازنگری از #${second.dataset.parent})` : ''}`;
+                        const note = document.createElement('p'); note.className = 'fl-inline-note';
+                        note.textContent = 'برداشت هر ردیف فقط همان معیار را می‌سنجد؛ شاخص‌ها با هم جمع یا وزن‌دهی نشده‌اند و یک برندهٔ کلی تعیین نمی‌شود.';
+                        const wrap = document.createElement('div'); wrap.className = 'fl-table-wrap'; wrap.append(table);
+                        result.replaceChildren(heading, note, wrap); result.hidden = false;
+                    });
+                    sync();
+                })();
+            </script><?php else: ?><div class="fl-empty"><strong>هنوز نسخه‌ای ذخیره نشده است</strong><span>از میان گزینه‌های دارای مرز و بدون تعارض X، موردی را برای مقایسه و بازبینی ثبت کنید.</span></div><?php endif; ?>
         </section>
     </section>
     <?php endif; ?>
