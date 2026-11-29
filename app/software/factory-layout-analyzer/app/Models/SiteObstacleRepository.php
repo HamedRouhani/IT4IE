@@ -32,10 +32,10 @@ final class SiteObstacleRepository
     public function create(int $projectId, array $data): void
     {
         $stmt = $this->db->prepare(
-            'INSERT INTO SLP_site_obstacles (project_id, name, x_m, y_m, length_m, width_m, evidence, notes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO SLP_site_obstacles (project_id, name, zone_type, x_m, y_m, length_m, width_m, required_clear_width_m, evidence, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$projectId, $data['name'], $data['x_m'], $data['y_m'], $data['length_m'], $data['width_m'], $data['evidence'], $data['notes']]);
+        $stmt->execute([$projectId, $data['name'], $data['zone_type'], $data['x_m'], $data['y_m'], $data['length_m'], $data['width_m'], $data['required_clear_width_m'], $data['evidence'], $data['notes']]);
     }
 
     /** @return array<string,mixed>|null */

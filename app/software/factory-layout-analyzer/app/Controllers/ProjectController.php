@@ -371,7 +371,7 @@ final class ProjectController extends Controller
         }
         if (function_exists('it4ie_require_csrf')) it4ie_require_csrf();
         $old = [];
-        foreach (['name', 'x_m', 'y_m', 'length_m', 'width_m', 'evidence', 'notes'] as $field) {
+        foreach (['name', 'zone_type', 'x_m', 'y_m', 'length_m', 'width_m', 'required_clear_width_m', 'evidence', 'notes'] as $field) {
             $old[$field] = is_scalar($_POST[$field] ?? null) ? trim((string) $_POST[$field]) : '';
             if (isset($_POST[$field]) && !is_scalar($_POST[$field])) {
                 fl_flash_set('danger', 'ساختار یکی از ورودی‌های ناحیهٔ ممنوع معتبر نیست.');
@@ -384,20 +384,55 @@ final class ProjectController extends Controller
             if (!$project) throw new \InvalidArgumentException('پروژه پیدا نشد یا دسترسی به آن ندارید.');
             $boundary = (new SiteBoundaryRepository())->findForUser($userId, $id);
             if (!$boundary) throw new \InvalidArgumentException('ابتدا محدودهٔ قابل‌استفادهٔ سایت را ثبت کنید.');
+            $zoneType = (string) ($_POST['zone_type'] ?? '');
+            if (!in_array($zoneType, ['obstacle', 'aisle', 'entrance', 'exit'], true)) {
+                throw new \InvalidArgumentException('نوع ناحیهٔ ثابت معتبر نیست.');
+            }
+            $requiresClearWidth = in_array($zoneType, ['aisle', 'entrance', 'exit'], true);
+            if ($requiresClearWidth && trim((string) ($_POST['required_clear_width_m'] ?? '')) === '') {
+                throw new \InvalidArgumentException('برای راهرو، ورودی یا خروجی، حداقل عرض آزاد را هم وارد کنید؛ مثلاً اگر عرض ناحیه ۱٫۲ متر است، عدد 1.20 را بنویسید.');
+            }
+            $requiredClearWidth = $requiresClearWidth
+                ? $this->decimal('required_clear_width_m', 0.01, 100000, 'حداقل عرض آزاد (متر؛ مثلاً 1.20)')
+                : null;
             $data = [
                 'name' => $this->text('name', 180),
+                'zone_type' => $zoneType,
                 'x_m' => $this->decimal('x_m', 0, 100000, 'مختصات طولی'),
                 'y_m' => $this->decimal('y_m', 0, 100000, 'مختصات عرضی'),
                 'length_m' => $this->decimal('length_m', 0.01, 100000, 'طول ناحیهٔ ممنوع'),
                 'width_m' => $this->decimal('width_m', 0.01, 100000, 'عرض ناحیهٔ ممنوع'),
+                'required_clear_width_m' => $requiredClearWidth,
                 'evidence' => $this->text('evidence', 500),
                 'notes' => $this->text('notes', 1000, false),
             ];
+            if ($requiredClearWidth !== null && min($data['length_m'], $data['width_m']) + 0.000001 < $requiredClearWidth) {
+                throw new \InvalidArgumentException('عرض باریک‌تر ناحیه از حداقل عرض آزاد واردشده کمتر است.');
+            }
+            if (in_array($zoneType, ['entrance', 'exit'], true)) {
+                $touchesSiteBoundary = $data['x_m'] <= 0.000001 || $data['y_m'] <= 0.000001
+                    || abs($data['x_m'] + $data['length_m'] - (float) $boundary['usable_length_m']) <= 0.000001
+                    || abs($data['y_m'] + $data['width_m'] - (float) $boundary['usable_width_m']) <= 0.000001;
+                if (!$touchesSiteBoundary) throw new \InvalidArgumentException('ناحیهٔ ورودی یا خروجی باید به یکی از لبه‌های محدودهٔ سایت برسد.');
+            }
             if ($data['x_m'] + $data['length_m'] > (float) $boundary['usable_length_m'] + 0.000001
                 || $data['y_m'] + $data['width_m'] > (float) $boundary['usable_width_m'] + 0.000001) {
                 throw new \InvalidArgumentException('مستطیل ناحیهٔ ممنوع باید کاملاً داخل محدودهٔ قابل‌استفاده قرار گیرد.');
             }
-            (new SiteObstacleRepository())->create($id, $data);
+            $zoneRepository = new SiteObstacleRepository();
+            foreach ($zoneRepository->listForUser($userId, $id) as $existingZone) {
+                $existingType = (string) ($existingZone['zone_type'] ?? 'obstacle');
+                if ($zoneType === 'obstacle' || $existingType === 'obstacle') {
+                    $overlapX = min($data['x_m'] + $data['length_m'], (float) $existingZone['x_m'] + (float) $existingZone['length_m'])
+                        - max($data['x_m'], (float) $existingZone['x_m']);
+                    $overlapY = min($data['y_m'] + $data['width_m'], (float) $existingZone['y_m'] + (float) $existingZone['width_m'])
+                        - max($data['y_m'], (float) $existingZone['y_m']);
+                    if ($overlapX > 0.000001 && $overlapY > 0.000001) {
+                        throw new \InvalidArgumentException('مانع ثابت نمی‌تواند با راهرو، ورودی، خروجی یا مانع دیگری هم‌پوشانی داشته باشد.');
+                    }
+                }
+            }
+            $zoneRepository->create($id, $data);
             fl_flash_set('success', 'ناحیهٔ ممنوع ثبت شد و در گزینه‌سازی چیدمان لحاظ می‌شود.');
         } catch (\InvalidArgumentException $e) {
             fl_flash_set('danger', $e->getMessage());
@@ -551,7 +586,7 @@ final class ProjectController extends Controller
                 $source['site_boundary'],
                 $source['site_obstacles']
             );
-            if (!$option['feasible']) throw new \InvalidArgumentException('این چیدمان با یک یا چند رابطهٔ X تعارض دارد و به‌عنوان گزینهٔ قابل‌قبول ذخیره نمی‌شود.');
+            if (!$option['feasible']) throw new \InvalidArgumentException('این چیدمان همهٔ قیود را نمی‌گذراند: تعارض X، شبکهٔ متصل ورودی تا خروجی و دسترسی لبه‌ای همهٔ بخش‌ها به راهرو را بررسی کنید.');
             $name = trim((string) ($_POST['name'] ?? ''));
             if ($name === '') throw new \InvalidArgumentException('برای نسخهٔ تازه یک نام وارد کنید.');
             $revisionNote = $this->text('revision_note', 2000);

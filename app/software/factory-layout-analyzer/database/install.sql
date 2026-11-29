@@ -51,10 +51,12 @@ CREATE TABLE IF NOT EXISTS SLP_site_obstacles (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     project_id BIGINT UNSIGNED NOT NULL,
     name VARCHAR(180) NOT NULL,
+    zone_type ENUM('obstacle','aisle','entrance','exit') NOT NULL DEFAULT 'obstacle',
     x_m DECIMAL(10,2) NOT NULL,
     y_m DECIMAL(10,2) NOT NULL,
     length_m DECIMAL(10,2) NOT NULL,
     width_m DECIMAL(10,2) NOT NULL,
+    required_clear_width_m DECIMAL(10,2) NULL,
     evidence VARCHAR(500) NOT NULL,
     notes VARCHAR(1000) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -66,7 +68,9 @@ CREATE TABLE IF NOT EXISTS SLP_site_obstacles (
     CONSTRAINT chk_SLP_site_obstacles_x CHECK (x_m >= 0),
     CONSTRAINT chk_SLP_site_obstacles_y CHECK (y_m >= 0),
     CONSTRAINT chk_SLP_site_obstacles_length CHECK (length_m > 0),
-    CONSTRAINT chk_SLP_site_obstacles_width CHECK (width_m > 0)
+    CONSTRAINT chk_SLP_site_obstacles_width CHECK (width_m > 0),
+    CONSTRAINT chk_SLP_site_obstacles_clear_width CHECK (required_clear_width_m IS NULL OR required_clear_width_m > 0),
+    CONSTRAINT chk_SLP_site_obstacles_route_clear_width CHECK (zone_type = 'obstacle' OR required_clear_width_m IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Auditable snapshots of generated block-layout alternatives.

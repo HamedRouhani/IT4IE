@@ -66,7 +66,7 @@ final class LayoutOptionGenerator
         if ($siteBoundary === null) {
             $warnings[] = 'محدودهٔ مستطیلی قابل‌استفادهٔ سایت ثبت نشده است؛ گزینه‌ها صرفاً مفهومی‌اند و امکان‌پذیری مکانی آن‌ها تأیید نمی‌شود.';
         }
-        foreach ($siteObstacles as $obstacle) {
+        foreach ($siteObstacles as $zoneIndex => $obstacle) {
             $x = is_numeric($obstacle['x_m'] ?? null) ? (float) $obstacle['x_m'] : -1;
             $y = is_numeric($obstacle['y_m'] ?? null) ? (float) $obstacle['y_m'] : -1;
             $length = is_numeric($obstacle['length_m'] ?? null) ? (float) $obstacle['length_m'] : 0;
@@ -75,6 +75,33 @@ final class LayoutOptionGenerator
                 || $x + $length > $siteLength + self::EPSILON || $y + $width > $siteWidth + self::EPSILON) {
                 $issues[] = 'یکی از نواحی ممنوع خارج از محدوده یا دارای ابعاد نامعتبر است؛ اطلاعات مرز و موانع را بازبینی کنید.';
                 break;
+            }
+            $zoneType = (string) ($obstacle['zone_type'] ?? 'obstacle');
+            $requiredWidth = $obstacle['required_clear_width_m'] ?? null;
+            if (!in_array($zoneType, ['obstacle', 'aisle', 'entrance', 'exit'], true)
+                || ($zoneType !== 'obstacle' && (!is_numeric($requiredWidth) || (float) $requiredWidth <= 0 || min($length, $width) + self::EPSILON < (float) $requiredWidth))) {
+                $issues[] = 'نوع یا عرض آزاد یکی از نواحی ثابت معتبر نیست؛ داده‌های دسترسی را بازبینی کنید.';
+                break;
+            }
+            if (in_array($zoneType, ['entrance', 'exit'], true)
+                && $x > self::EPSILON && $y > self::EPSILON
+                && abs($x + $length - $siteLength) > self::EPSILON
+                && abs($y + $width - $siteWidth) > self::EPSILON) {
+                $issues[] = 'هر ورودی و خروجی باید به لبهٔ محدودهٔ سایت متصل باشد.';
+                break;
+            }
+            if ($zoneType === 'obstacle') {
+                foreach ($siteObstacles as $otherIndex => $otherZone) {
+                    if ($otherIndex === $zoneIndex || !in_array((string) ($otherZone['zone_type'] ?? 'obstacle'), ['obstacle', 'aisle', 'entrance', 'exit'], true)) continue;
+                    $overlapX = min($x + $length, (float) ($otherZone['x_m'] ?? 0) + (float) ($otherZone['length_m'] ?? 0))
+                        - max($x, (float) ($otherZone['x_m'] ?? 0));
+                    $overlapY = min($y + $width, (float) ($otherZone['y_m'] ?? 0) + (float) ($otherZone['width_m'] ?? 0))
+                        - max($y, (float) ($otherZone['y_m'] ?? 0));
+                    if ($overlapX > self::EPSILON && $overlapY > self::EPSILON) {
+                        $issues[] = 'مانع ثابت با ناحیهٔ دیگری هم‌پوشانی دارد؛ مختصات موانع و راهروها را اصلاح کنید.';
+                        break 2;
+                    }
+                }
             }
         }
         if ($issues) {
@@ -168,6 +195,7 @@ final class LayoutOptionGenerator
             $signatures[$signature] = true;
 
             $metrics = $this->measure($layout, $flowByPair, $relationByPair);
+            $access = $this->evaluateSiteAccess($layout, $siteObstacles);
             $options[] = [
                 'label' => $spec['label'],
                 'rectangles' => $layout,
@@ -178,7 +206,8 @@ final class LayoutOptionGenerator
                 'adjacent' => $metrics['adjacent'],
                 'x_violations' => $metrics['x_violations'],
                 'boundary_fit' => $siteBoundary !== null,
-                'feasible' => $metrics['x_violations'] === 0 && $siteBoundary !== null,
+                'access' => $access,
+                'feasible' => $metrics['x_violations'] === 0 && $siteBoundary !== null && $access['feasible'],
                 'pareto_rank' => null,
             ];
         }
@@ -213,7 +242,7 @@ final class LayoutOptionGenerator
             $warnings[] = 'جریان مثبت قابل‌استفاده ثبت نشده؛ گزینه‌ها با روابط و هندسه ساخته می‌شوند و معیار فاصلهٔ بار قدرت تفکیک ندارد.';
         }
         $warnings[] = 'برای تبدیل جریان به مبنای هفتگی، روز = روز کاری ثبت‌شده، ماه = ۱۲/۵۲ هفته و سال = ۵۲ هفته فرض شده است.';
-        $warnings[] = 'هر فعالیت به‌شکل مربع با مساحت خالص ثبت‌شده رسم می‌شود؛ موانع مستطیلی ثبت‌شده کنترل می‌شوند اما مرز نامنظم، راهرو، ورودی/خروجی و قیود ایمنی هنوز مدل نشده‌اند.';
+        $warnings[] = 'دسترسی با شبکهٔ مستطیلی هم‌محور سنجیده می‌شود؛ عرض آزاد ثبت‌شده مبنای کاربر است و تأیید ضوابط قانونی، آتش‌نشانی، گردش وسیله و مسیر واقعی انجام نمی‌شود.';
         $warnings[] = 'گزینه‌ها هنگام مشاهده از داده‌های جاری ساخته می‌شوند و نسخهٔ ذخیره‌شده یا قابل‌ویرایش ندارند.';
 
         return [
@@ -310,6 +339,7 @@ final class LayoutOptionGenerator
             }
         }
         $metrics = $this->measure($layout, $flowByPair, $relationByPair);
+        $access = $this->evaluateSiteAccess($layout, $siteObstacles);
         ksort($layout, SORT_STRING);
         return [
             'label' => 'بازنگری دستی',
@@ -321,9 +351,81 @@ final class LayoutOptionGenerator
             'adjacent' => $metrics['adjacent'],
             'x_violations' => $metrics['x_violations'],
             'boundary_fit' => true,
-            'feasible' => $metrics['x_violations'] === 0,
+            'access' => $access,
+            'feasible' => $metrics['x_violations'] === 0 && $access['feasible'],
             'pareto_rank' => null,
         ];
+    }
+
+    /** Check that aisle rectangles form a connected entry-to-exit network touching every activity block. */
+    private function evaluateSiteAccess(array $layout, array $zones): array
+    {
+        $aisles = [];
+        $entries = [];
+        $exits = [];
+        foreach ($zones as $zone) {
+            $type = (string) ($zone['zone_type'] ?? 'obstacle');
+            if (!in_array($type, ['aisle', 'entrance', 'exit'], true)) continue;
+            $rect = [
+                'x' => (float) ($zone['x_m'] ?? 0), 'y' => (float) ($zone['y_m'] ?? 0),
+                'width' => (float) ($zone['length_m'] ?? 0), 'height' => (float) ($zone['width_m'] ?? 0),
+            ];
+            if ($type === 'aisle') $aisles[] = $rect;
+            elseif ($type === 'entrance') $entries[] = $rect;
+            else $exits[] = $rect;
+        }
+        $configured = $aisles !== [] && $entries !== [] && $exits !== [];
+        $networkConnected = false;
+        $accessibleAisles = [];
+        if ($configured) {
+            $nodes = array_merge($entries, $aisles, $exits);
+            $seen = [0 => true];
+            $queue = [0];
+            while ($queue) {
+                $current = array_pop($queue);
+                foreach ($nodes as $index => $candidate) {
+                    if (!isset($seen[$index]) && $this->rectanglesConnect($nodes[$current], $candidate)) {
+                        $seen[$index] = true;
+                        $queue[] = $index;
+                    }
+                }
+            }
+            $networkConnected = count($seen) === count($nodes);
+            foreach ($aisles as $index => $_) if (isset($seen[count($entries) + $index])) $accessibleAisles[] = $aisles[$index];
+        }
+        $inaccessible = [];
+        if ($configured && $networkConnected) {
+            foreach ($layout as $name => $block) {
+                $touches = false;
+                foreach ($accessibleAisles as $aisle) if ($this->rectanglesShareEdge($block, $aisle)) { $touches = true; break; }
+                if (!$touches) $inaccessible[] = (string) $name;
+            }
+        } else {
+            $inaccessible = array_map('strval', array_keys($layout));
+        }
+        $allAreasAccessible = $configured && $networkConnected && $inaccessible === [];
+        return [
+            'configured' => $configured, 'network_connected' => $networkConnected,
+            'all_areas_accessible' => $allAreasAccessible, 'feasible' => $allAreasAccessible,
+            'aisle_count' => count($aisles), 'entrance_count' => count($entries), 'exit_count' => count($exits),
+            'inaccessible_areas' => $inaccessible,
+        ];
+    }
+
+    private function rectanglesConnect(array $a, array $b): bool
+    {
+        $overlapX = min($a['x'] + $a['width'], $b['x'] + $b['width']) - max($a['x'], $b['x']);
+        $overlapY = min($a['y'] + $a['height'], $b['y'] + $b['height']) - max($a['y'], $b['y']);
+        return ($overlapX > self::EPSILON && $overlapY >= -self::EPSILON)
+            || ($overlapY > self::EPSILON && $overlapX >= -self::EPSILON);
+    }
+
+    private function rectanglesShareEdge(array $a, array $b): bool
+    {
+        $overlapX = min($a['x'] + $a['width'], $b['x'] + $b['width']) - max($a['x'], $b['x']);
+        $overlapY = min($a['y'] + $a['height'], $b['y'] + $b['height']) - max($a['y'], $b['y']);
+        return ($overlapX > self::EPSILON && (abs($a['y'] + $a['height'] - $b['y']) <= self::EPSILON || abs($b['y'] + $b['height'] - $a['y']) <= self::EPSILON))
+            || ($overlapY > self::EPSILON && (abs($a['x'] + $a['width'] - $b['x']) <= self::EPSILON || abs($b['x'] + $b['width'] - $a['x']) <= self::EPSILON));
     }
 
     /** @return array<string,array{name:string,area_m2:float,width:float,height:float,x:float,y:float}>|null */
