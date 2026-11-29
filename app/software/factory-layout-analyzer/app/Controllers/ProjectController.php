@@ -180,6 +180,12 @@ final class ProjectController extends Controller
             $siteObstacles
         );
         $savedLayoutOptions = (new SavedLayoutOptionRepository())->listForUser($userId, $id);
+        $oldRevisionState = $_SESSION['fl_old_layout_revision'] ?? null;
+        unset($_SESSION['fl_old_layout_revision']);
+        $oldLayoutRevision = is_array($oldRevisionState)
+            && (int) ($oldRevisionState['project_id'] ?? 0) === $id
+            && (int) ($oldRevisionState['at'] ?? 0) >= time() - 900
+            && is_array($oldRevisionState['data'] ?? null) ? $oldRevisionState['data'] : [];
         $currentLayoutFingerprint = $this->layoutInputFingerprint([
             'areas' => $layoutAreas,
             'flows' => $materialFlows,
@@ -264,6 +270,7 @@ final class ProjectController extends Controller
             ],
             'layoutOptions' => $layoutOptions,
             'savedLayoutOptions' => $savedLayoutOptions,
+            'oldLayoutRevision' => $oldLayoutRevision,
             'currentLayoutFingerprint' => $currentLayoutFingerprint,
             'flowPeriods' => ['day' => 'روزانه', 'week' => 'هفتگی', 'month' => 'ماهانه', 'year' => 'سالانه'],
             'supportAreaSummary' => [
@@ -490,7 +497,133 @@ final class ProjectController extends Controller
         $this->redirect($projectId > 0 ? fl_url('project', 'show', ['id' => $projectId, 'step' => 'layouts']) : fl_url('project', 'index'));
     }
 
+    public function createLayoutRevision(int $id): void
+    {
+        $userId = $this->userId();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'layouts']));
+        if (function_exists('it4ie_require_csrf')) it4ie_require_csrf();
+        try {
+            foreach (['source_id', 'name', 'revision_note'] as $field) {
+                if (isset($_POST[$field]) && !is_scalar($_POST[$field])) throw new \InvalidArgumentException('ساختار یکی از ورودی‌های بازنگری معتبر نیست.');
+            }
+            $repository = new SavedLayoutOptionRepository();
+            $sourceId = filter_var((string) ($_POST['source_id'] ?? ''), FILTER_VALIDATE_INT);
+            if (!is_int($sourceId) || $sourceId < 1) throw new \InvalidArgumentException('نسخهٔ مبنای بازنگری معتبر نیست.');
+            $parent = $repository->findForUser($userId, $sourceId);
+            if (!$parent || (int) $parent['project_id'] !== $id) throw new \InvalidArgumentException('نسخهٔ مبنا پیدا نشد یا متعلق به این پروژه نیست.');
+            $parentSnapshot = json_decode((string) ($parent['snapshot_json'] ?? ''), true);
+            $parentSnapshot = is_array($parentSnapshot) ? $parentSnapshot : [];
+            $parentOption = is_array($parentSnapshot['option'] ?? null) ? $parentSnapshot['option'] : [];
+            $parentRectangles = is_array($parentOption['rectangles'] ?? null) ? $parentOption['rectangles'] : [];
+            if (!$parentRectangles) throw new \InvalidArgumentException('هندسهٔ نسخهٔ مبنا قابل بازنگری نیست.');
+
+            $source = $this->currentLayoutSourceData($userId, $id);
+            if (!isset($parentSnapshot['input_fingerprint'])
+                || !hash_equals($source['input_fingerprint'], (string) $parentSnapshot['input_fingerprint'])) {
+                throw new \InvalidArgumentException('ورودی‌های پروژه پس از ذخیره تغییر کرده‌اند؛ این نسخهٔ تاریخی را نمی‌توان با ورودی‌های جدید بازنگری کرد.');
+            }
+            if ($repository->countForProject($id) >= 20) throw new \InvalidArgumentException('برای هر پروژه حداکثر ۲۰ نسخه نگهداری می‌شود؛ ابتدا نسخه‌های قدیمی را حذف کنید.');
+
+            $areaNames = $_POST['area_names'] ?? null;
+            $xValues = $_POST['x_m'] ?? null;
+            $yValues = $_POST['y_m'] ?? null;
+            $expectedNames = array_keys($parentRectangles);
+            if (!is_array($areaNames) || !is_array($xValues) || !is_array($yValues)
+                || count($areaNames) !== count($expectedNames) || count($xValues) !== count($expectedNames) || count($yValues) !== count($expectedNames)) {
+                throw new \InvalidArgumentException('فهرست مختصات بلوک‌ها کامل نیست.');
+            }
+            $positions = [];
+            foreach ($expectedNames as $index => $expectedName) {
+                if (!is_scalar($areaNames[$index] ?? null) || (string) $areaNames[$index] !== (string) $expectedName) {
+                    throw new \InvalidArgumentException('نام یا ترتیب فعالیت‌های نسخه تغییر کرده است؛ صفحه را تازه کنید.');
+                }
+                $positions[$expectedName] = [
+                    'x' => $this->decimalValue($xValues[$index] ?? null, 'مختصات X'),
+                    'y' => $this->decimalValue($yValues[$index] ?? null, 'مختصات Y'),
+                ];
+            }
+            $option = (new LayoutOptionGenerator())->evaluateCustomLayout(
+                $source['areas'],
+                $positions,
+                $source['flows'],
+                $source['relationships'],
+                $source['working_days_per_week'],
+                $source['site_boundary'],
+                $source['site_obstacles']
+            );
+            if (!$option['feasible']) throw new \InvalidArgumentException('این چیدمان با یک یا چند رابطهٔ X تعارض دارد و به‌عنوان گزینهٔ قابل‌قبول ذخیره نمی‌شود.');
+            $name = trim((string) ($_POST['name'] ?? ''));
+            if ($name === '') throw new \InvalidArgumentException('برای نسخهٔ تازه یک نام وارد کنید.');
+            $revisionNote = $this->text('revision_note', 2000);
+            $snapshot = [
+                'generated_at' => gmdate(DATE_ATOM),
+                'input_fingerprint' => $source['input_fingerprint'],
+                'option' => $option,
+                'site_boundary' => $source['site_boundary'],
+                'site_obstacles' => $source['site_obstacles'],
+                'parent_option_id' => $sourceId,
+                'revision_note' => $revisionNote,
+            ];
+            $repository->create($id, $this->text('name', 180), 'بازنگری دستی', $snapshot, $revisionNote);
+            unset($_SESSION['fl_old_layout_revision']);
+            fl_flash_set('success', 'بازنگری معتبر به‌عنوان نسخهٔ تازه ذخیره شد؛ نسخهٔ مبنا بدون تغییر باقی ماند.');
+        } catch (\InvalidArgumentException $e) {
+            $this->rememberLayoutRevisionInput($id);
+            fl_flash_set('danger', $e->getMessage());
+        } catch (\Throwable $e) {
+            $this->rememberLayoutRevisionInput($id);
+            error_log('Factory Layout revision save failed: ' . $e->getMessage());
+            fl_flash_set('danger', 'ذخیرهٔ بازنگری انجام نشد.');
+        }
+        $this->redirect(fl_url('project', 'show', ['id' => $id, 'step' => 'layouts']));
+    }
+
+    private function rememberLayoutRevisionInput(int $projectId): void
+    {
+        $data = [];
+        foreach (['source_id', 'name', 'revision_note'] as $field) {
+            if (is_scalar($_POST[$field] ?? null)) $data[$field] = substr(trim((string) $_POST[$field]), 0, $field === 'revision_note' ? 2000 : 180);
+        }
+        foreach (['x_m', 'y_m'] as $field) {
+            $data[$field] = [];
+            if (is_array($_POST[$field] ?? null)) {
+                foreach (array_slice($_POST[$field], 0, 12) as $value) {
+                    $data[$field][] = is_scalar($value) ? substr(trim((string) $value), 0, 32) : '';
+                }
+            }
+        }
+        $_SESSION['fl_old_layout_revision'] = ['project_id' => $projectId, 'at' => time(), 'data' => $data];
+    }
+
+    private function decimalValue(mixed $value, string $label): float
+    {
+        if (!is_scalar($value)) throw new \InvalidArgumentException($label . ' باید عددی معتبر باشد.');
+        $normalized = fl_latin_digits(trim((string) $value));
+        if (!preg_match('/^\d+(?:\.\d{1,8})?$/', $normalized)) {
+            throw new \InvalidArgumentException($label . ' باید عدد نامنفی با حداکثر هشت رقم اعشار باشد.');
+        }
+        $number = (float) $normalized;
+        if (!is_finite($number) || $number > 100000) throw new \InvalidArgumentException($label . ' از بازهٔ مجاز خارج است.');
+        return $number;
+    }
+
     private function generateCurrentLayoutOptions(int $userId, int $projectId): array
+    {
+        $source = $this->currentLayoutSourceData($userId, $projectId);
+        $result = (new LayoutOptionGenerator())->generate(
+            $source['areas'],
+            $source['flows'],
+            $source['relationships'],
+            $source['working_days_per_week'],
+            $source['site_boundary'],
+            $source['site_obstacles']
+        );
+        $result['input_fingerprint'] = $source['input_fingerprint'];
+        return $result;
+    }
+
+    /** @return array<string,mixed> */
+    private function currentLayoutSourceData(int $userId, int $projectId): array
     {
         $project = (new ProjectRepository())->findForUser($userId, $projectId);
         if (!$project) throw new \InvalidArgumentException('پروژه پیدا نشد یا دسترسی به آن ندارید.');
@@ -513,15 +646,7 @@ final class ProjectController extends Controller
         $boundary = (new SiteBoundaryRepository())->findForUser($userId, $projectId);
         $obstacles = (new SiteObstacleRepository())->listForUser($userId, $projectId);
         $workingDays = (int) ($project['working_days_per_week'] ?? 5);
-        $result = (new LayoutOptionGenerator())->generate(
-            $layoutAreas,
-            $flows,
-            $relationships,
-            $workingDays,
-            $boundary,
-            $obstacles
-        );
-        $result['input_fingerprint'] = $this->layoutInputFingerprint([
+        $fingerprint = $this->layoutInputFingerprint([
             'areas' => $layoutAreas,
             'flows' => $flows,
             'relationships' => $relationships,
@@ -529,7 +654,15 @@ final class ProjectController extends Controller
             'site_boundary' => $boundary,
             'site_obstacles' => $obstacles,
         ]);
-        return $result;
+        return [
+            'areas' => $layoutAreas,
+            'flows' => $flows,
+            'relationships' => $relationships,
+            'working_days_per_week' => $workingDays,
+            'site_boundary' => $boundary,
+            'site_obstacles' => $obstacles,
+            'input_fingerprint' => $fingerprint,
+        ];
     }
 
     private function layoutInputFingerprint(array $inputs): string

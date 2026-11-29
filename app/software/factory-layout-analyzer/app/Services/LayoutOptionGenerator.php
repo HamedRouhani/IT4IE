@@ -232,6 +232,100 @@ final class LayoutOptionGenerator
         ];
     }
 
+    /** Validate and score a user-positioned alternative while preserving the area-derived square footprints. */
+    public function evaluateCustomLayout(
+        array $areas,
+        array $positions,
+        array $flows,
+        array $relationships,
+        int $workingDaysPerWeek,
+        ?array $siteBoundary,
+        array $siteObstacles = []
+    ): array {
+        $length = is_numeric($siteBoundary['usable_length_m'] ?? null) ? (float) $siteBoundary['usable_length_m'] : 0.0;
+        $width = is_numeric($siteBoundary['usable_width_m'] ?? null) ? (float) $siteBoundary['usable_width_m'] : 0.0;
+        if ($length <= 0 || $width <= 0) throw new \InvalidArgumentException('برای بازنگری گزینه، ابتدا مرز مستطیلی سایت را ثبت کنید.');
+        $boundary = ['usable_length_m' => $length, 'usable_width_m' => $width];
+
+        $layout = [];
+        foreach ($areas as $area) {
+            $name = trim((string) ($area['name'] ?? ''));
+            $size = $area['area_m2'] ?? null;
+            $basis = trim((string) ($area['basis'] ?? ''));
+            if ($name === '' || isset($layout[$name]) || !is_numeric($size) || (float) $size <= 0 || $basis === '') {
+                throw new \InvalidArgumentException('دادهٔ فعالیت‌ها یا مبنای مساحت تغییر کرده است؛ نسخه را از گزینه‌های فعلی بسازید.');
+            }
+            if (!isset($positions[$name]) || !is_array($positions[$name])) {
+                throw new \InvalidArgumentException('مختصات یکی از فعالیت‌ها ارسال نشده است.');
+            }
+            $x = $positions[$name]['x'] ?? null;
+            $y = $positions[$name]['y'] ?? null;
+            if (!is_numeric($x) || !is_numeric($y) || !is_finite((float) $x) || !is_finite((float) $y)) {
+                throw new \InvalidArgumentException('مختصات فعالیت‌ها باید عددی معتبر باشند.');
+            }
+            $side = sqrt((float) $size);
+            $rectangle = [
+                'name' => $name,
+                'area_m2' => (float) $size,
+                'basis' => $basis,
+                'width' => $side,
+                'height' => $side,
+                'x' => (float) $x,
+                'y' => (float) $y,
+            ];
+            if (!$this->withinBoundary($rectangle, $boundary)) {
+                throw new \InvalidArgumentException('یکی از بلوک‌ها با مختصات جدید از مرز سایت بیرون می‌رود.');
+            }
+            if ($this->overlapsAny($rectangle, $layout)) {
+                throw new \InvalidArgumentException('بلوک‌های فعالیت نباید با یکدیگر هم‌پوشانی داشته باشند.');
+            }
+            if ($this->overlapsObstacles($rectangle, $siteObstacles)) {
+                throw new \InvalidArgumentException('یکی از بلوک‌ها با مانع یا ناحیهٔ ممنوع تداخل دارد.');
+            }
+            $layout[$name] = $rectangle;
+        }
+        if (count($layout) < 2 || count($layout) !== count($positions)) {
+            throw new \InvalidArgumentException('فهرست فعالیت‌های نسخه با فعالیت‌های فعلی پروژه یکسان نیست.');
+        }
+
+        $known = array_fill_keys(array_keys($layout), true);
+        $flowByPair = [];
+        foreach ($flows as $flow) {
+            $from = (string) ($flow['from_area'] ?? '');
+            $to = (string) ($flow['to_area'] ?? '');
+            $quantity = $flow['load_moves'] ?? null;
+            if (!isset($known[$from], $known[$to]) || $from === $to || !is_numeric($quantity) || (float) $quantity < 0) continue;
+            $weekly = $this->weeklyFlow((float) $quantity, (string) ($flow['flow_period'] ?? ''), $workingDaysPerWeek);
+            if ($weekly === null) continue;
+            $key = $this->pairKey($from, $to);
+            $flowByPair[$key] = ($flowByPair[$key] ?? 0.0) + $weekly;
+        }
+        $relationByPair = [];
+        foreach ($relationships as $relationship) {
+            $a = (string) ($relationship['area_a'] ?? '');
+            $b = (string) ($relationship['area_b'] ?? '');
+            $code = strtoupper((string) ($relationship['closeness_code'] ?? ''));
+            if (isset($known[$a], $known[$b]) && $a !== $b && in_array($code, ['A', 'E', 'I', 'O', 'U', 'X'], true)) {
+                $relationByPair[$this->pairKey($a, $b)] = $code;
+            }
+        }
+        $metrics = $this->measure($layout, $flowByPair, $relationByPair);
+        ksort($layout, SORT_STRING);
+        return [
+            'label' => 'بازنگری دستی',
+            'rectangles' => $layout,
+            'width' => $metrics['width'],
+            'height' => $metrics['height'],
+            'flow_distance' => $metrics['flow_distance'],
+            'envelope_area' => $metrics['envelope_area'],
+            'adjacent' => $metrics['adjacent'],
+            'x_violations' => $metrics['x_violations'],
+            'boundary_fit' => true,
+            'feasible' => $metrics['x_violations'] === 0,
+            'pareto_rank' => null,
+        ];
+    }
+
     /** @return array<string,array{name:string,area_m2:float,width:float,height:float,x:float,y:float}>|null */
     private function construct(array $order, array $areas, array $flows, array $relationships, string $priority, ?array $siteBoundary, array $siteObstacles): ?array
     {
