@@ -176,7 +176,13 @@ body.software-mode[data-module="factory-layout-analyzer"] .software-nav a.active
 .fl-layout-save-fields textarea { resize: vertical; }
 .fl-layout-save-fields input:focus, .fl-layout-save-fields textarea:focus { border-color: var(--fl-primary, #1d4ed8); outline: 3px solid rgba(29, 78, 216, .14); }
 .fl-layout-save-form .fl-form-actions { padding-top: 12px; }
-.fl-layout-revision-form { gap: 14px; margin-top: 16px; padding: 16px; border: 1px solid #dbe4f0; border-radius: 12px; background: #f8fafc; }
+.fl-layout-revision-open { margin-top: 12px; }
+.fl-layout-revision-dialog { box-sizing: border-box; width: min(760px, calc(100% - 28px)); max-width: 760px; max-height: calc(100% - 28px); padding: 0; overflow: auto; border: 1px solid #dbe4f0; border-radius: 16px; color: #172554; background: #fff; box-shadow: 0 24px 70px rgba(15, 23, 42, .28); }
+.fl-layout-revision-dialog::backdrop { background: rgba(15, 23, 42, .58); backdrop-filter: blur(2px); }
+.fl-layout-revision-card { padding: clamp(18px, 4vw, 28px); }
+.fl-layout-revision-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.fl-layout-revision-head h3 { margin: 5px 0 0; color: var(--fl-ink, #172554); font-size: 1.1rem; line-height: 1.7; }
+.fl-layout-revision-form { gap: 14px; margin: 0; padding: 0; border: 0; background: transparent; }
 .fl-layout-edit-list { display: grid; gap: 10px; }
 .fl-layout-edit-row { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(100px, .8fr)); align-items: end; gap: 10px; padding: 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; }
 .fl-layout-edit-row > strong { color: #172554; overflow-wrap: anywhere; }
